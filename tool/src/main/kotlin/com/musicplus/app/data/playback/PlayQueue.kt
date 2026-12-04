@@ -696,17 +696,11 @@ class PlayQueue(
         awaitQueueRestored()
         val current = session.value.queue
         when {
-            current.isEmpty() -> {
-                play(tracks, 0)
-                return // it starts playing, which is its own confirmation
-            }
+            current.isEmpty() -> play(tracks, 0)
             // Appends chain on each other, so they only need the player to hold the queue as it was before the first of them.
             playerHoldsTheQueueBeforeAppends() -> appendInPlace(tracks)
             else -> QueueEdits.append(current, tracks)?.let { edit(it.queue, it.playingIndex) }
         }
-        // Said here, not by each screen's menu, so every way of adding to the queue (albums, songs, playlists, search, ...) says so, also
-        // after the menu it was chosen from is gone (issue #49).
-        notify(if (tracks.size == 1) "Added \"${tracks[0].title}\" to the queue" else "Added ${tracks.size} songs to the queue")
     }
 
     /** [addToQueue] on this queue's own scope, for a caller that is not a suspend function and must not depend on a screen's scope. [onDone] runs after the tracks are queued. */
