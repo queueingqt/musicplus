@@ -202,7 +202,7 @@ private fun MiniPlayerBar(onClick: () -> Unit, onSleepTimerClick: () -> Unit) {
                     state.isPlaying -> LightIcons.PAUSE
                     else -> LightIcons.PLAY
                 },
-                size = if (state.isLoading) 0.75f else 1.5f, // the loading icon is half size: at full size it dominated the bar
+                size = if (state.isLoading) 1.0f else 1.5f, // the loading icon is two thirds size, in a box that stays put
                 contentDescription = when {
                     state.isLoading -> "Loading"
                     state.isPlaying -> "Pause"

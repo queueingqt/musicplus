@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 
 private const val SPIN_MILLIS = 1_000
@@ -37,10 +38,21 @@ fun rememberSpinDegrees(): State<Float> {
  * [inner] drawn in a single [tint] (what `LightIcon` does to its drawable) and turned [degrees] about its centre: a bar button
  * carries a painter, not a modifier, so this is how the loading icon turns there.
  */
-class SpinningPainter(private val inner: Painter, private val tint: Color, private val degrees: State<Float>) : Painter() {
+class SpinningPainter(
+    private val inner: Painter,
+    private val tint: Color,
+    private val degrees: State<Float>,
+    /** Share of the slot the icon fills. The slot keeps its size, so the buttons beside it do not move. */
+    private val fill: Float = 1f,
+) : Painter() {
     override val intrinsicSize: Size get() = inner.intrinsicSize
 
     override fun DrawScope.onDraw() {
-        rotate(degrees.value) { with(inner) { draw(size, colorFilter = ColorFilter.tint(tint)) } }
+        val drawn = Size(size.width * fill, size.height * fill)
+        rotate(degrees.value) {
+            translate((size.width - drawn.width) / 2, (size.height - drawn.height) / 2) {
+                with(inner) { draw(drawn, colorFilter = ColorFilter.tint(tint)) }
+            }
+        }
     }
 }
