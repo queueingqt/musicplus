@@ -266,22 +266,25 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                     items = listOf(
                         LightBarButton.LightIcon(LightIcons.REWIND, viewModel::skipToPrevious, contentDescription = "Previous track"),
                         seekButton(state.canSeek, LightIcons.SKIP_BACKWARD_FIFTEEN, "Back 15s", viewModel::skipBack),
-                        LightBarButton.LightIcon(
-                            // REFRESH during the loading window — see MusicPlusScaffold's
-                            // identical mini-player treatment for why this can't just
-                            // reuse the plain paused-looking PLAY icon here.
-                            when {
-                                state.isLoading -> LightIcons.REFRESH
-                                state.isPlaying -> LightIcons.PAUSE
-                                else -> LightIcons.PLAY
-                            },
-                            viewModel::togglePlayPause,
-                            contentDescription = when {
-                                state.isLoading -> "Loading"
-                                state.isPlaying -> "Pause"
-                                else -> "Play"
-                            },
-                        ),
+                        // REFRESH during the loading window, turning — see MusicPlusScaffold's identical mini-player
+                        // treatment for why this can't just reuse the plain paused-looking PLAY icon here, and
+                        // [SpinningPainter] for why a bar button turns by way of its painter.
+                        if (state.isLoading) {
+                            val spin = rememberSpinDegrees()
+                            val icon = painterResource(LightIcons.REFRESH.drawableResource)
+                            val tint = LightThemeTokens.colors.content
+                            LightBarButton.Icon(
+                                remember(icon, tint) { SpinningPainter(icon, tint, spin) },
+                                viewModel::togglePlayPause,
+                                contentDescription = "Loading",
+                            )
+                        } else {
+                            LightBarButton.LightIcon(
+                                if (state.isPlaying) LightIcons.PAUSE else LightIcons.PLAY,
+                                viewModel::togglePlayPause,
+                                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            )
+                        },
                         seekButton(state.canSeek, LightIcons.SKIP_FORWARD_FIFTEEN, "Forward 15s", viewModel::skipForward),
                         LightBarButton.LightIcon(LightIcons.FAST_FORWARD, viewModel::skipToNext, contentDescription = "Next track"),
                     ),

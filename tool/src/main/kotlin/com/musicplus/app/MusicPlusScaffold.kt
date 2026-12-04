@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import com.musicplus.app.data.PlaybackRepositoryHolder
 import com.thelightphone.sdk.SimpleLightScreen
@@ -187,7 +188,10 @@ private fun MiniPlayerBar(onClick: () -> Unit, onSleepTimerClick: () -> Unit) {
                 .lightClickable { playback.togglePlayPause() },
             contentAlignment = Alignment.Center,
         ) {
+            // Turning while it is loading: a still icon doesn't say "working" (reported live).
+            val spin = if (state.isLoading) rememberSpinDegrees() else null
             LightIcon(
+                modifier = if (spin != null) Modifier.graphicsLayer { rotationZ = spin.value } else Modifier,
                 // REFRESH, same icon already used for "in progress" download
                 // states elsewhere in this app — distinct from PLAY so the
                 // loading window between tapping a track and playback

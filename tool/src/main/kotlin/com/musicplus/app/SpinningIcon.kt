@@ -1,0 +1,46 @@
+package com.musicplus.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.painter.Painter
+
+private const val SPIN_MILLIS = 1_000
+
+/**
+ * Degrees a loading icon has turned, one turn a second. Call it only while something is loading: it runs for as long as the
+ * composable that called it stays in composition, so a call made unconditionally would keep the screen redrawing.
+ * The value is read where it is drawn (a `graphicsLayer` block, or [SpinningPainter]), so a turn redraws the icon alone.
+ *
+ * Driven by the frame clock, not by `rememberInfiniteTransition`: LightOS sets the system animation scales to 0, and Compose's
+ * animation APIs honour that, so an infinite transition never moved (seen on the phone). `withFrameNanos` is not scaled.
+ */
+@Composable
+fun rememberSpinDegrees(): State<Float> {
+    val degrees = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { now -> degrees.floatValue = ((now - start) / 1_000_000 % SPIN_MILLIS) * 360f / SPIN_MILLIS }
+    }
+    return degrees
+}
+
+/**
+ * [inner] drawn in a single [tint] (what `LightIcon` does to its drawable) and turned [degrees] about its centre: a bar button
+ * carries a painter, not a modifier, so this is how the loading icon turns there.
+ */
+class SpinningPainter(private val inner: Painter, private val tint: Color, private val degrees: State<Float>) : Painter() {
+    override val intrinsicSize: Size get() = inner.intrinsicSize
+
+    override fun DrawScope.onDraw() {
+        rotate(degrees.value) { with(inner) { draw(size, colorFilter = ColorFilter.tint(tint)) } }
+    }
+}
