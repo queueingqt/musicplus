@@ -32,6 +32,12 @@ interface QueuePlayer {
      * re-prepare (SDK 0.4.x). Inserting before the current item moves its index; [currentMediaItemIndex] follows.
      */
     fun addMediaItems(index: Int, items: List<LightAudioItem>)
+
+    /** Removes the item at [index] (never the one that is playing, for the edits the app makes); later items shift forward. */
+    fun removeMediaItem(index: Int)
+
+    /** Moves the item at [fromIndex] to [toIndex] without interrupting what is playing (SDK 0.4.x). */
+    fun moveMediaItem(fromIndex: Int, toIndex: Int)
     fun play()
     fun pause()
     fun seekTo(ms: Long)
@@ -53,6 +59,8 @@ class LightQueuePlayer(private val player: LightAudioPlayer) : QueuePlayer {
     override suspend fun awaitReady() = player.awaitReady()
     override fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int, startPositionMs: Long) = player.setMediaQueue(items, startIndex, startPositionMs)
     override fun addMediaItems(index: Int, items: List<LightAudioItem>) = player.addMediaItems(index, items)
+    override fun removeMediaItem(index: Int) = player.removeMediaItem(index)
+    override fun moveMediaItem(fromIndex: Int, toIndex: Int) = player.moveMediaItem(fromIndex, toIndex)
     override fun play() = player.play()
     override fun pause() = player.pause()
     override fun seekTo(ms: Long) = player.seekTo(ms)

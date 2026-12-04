@@ -76,6 +76,30 @@ class FakePlayer(private val scope: CoroutineScope, private val itemDurationMs: 
 
     private fun index() = index.value
 
+    /** Like the real player: the song that is playing is not touched; its index follows what goes before it. */
+    override fun removeMediaItem(index: Int) {
+        calls += "removeMediaItem($index)"
+        if (index !in held.indices) return
+        held = held.filterIndexed { i, _ -> i != index }
+        swaps += held.map { it.metadata.title }
+        if (index < this.index.value) this.index.value -= 1
+    }
+
+    override fun moveMediaItem(fromIndex: Int, toIndex: Int) {
+        calls += "moveMediaItem($fromIndex, $toIndex)"
+        if (fromIndex !in held.indices) return
+        val to = toIndex.coerceAtMost(held.lastIndex)
+        val current = this.index.value
+        held = held.toMutableList().also { it.add(to, it.removeAt(fromIndex)) }
+        swaps += held.map { it.metadata.title }
+        this.index.value = when {
+            fromIndex == current -> to
+            fromIndex < current && to >= current -> current - 1
+            fromIndex > current && to <= current -> current + 1
+            else -> current
+        }
+    }
+
     override fun play() {
         calls += "play"
         playWhenReady = true

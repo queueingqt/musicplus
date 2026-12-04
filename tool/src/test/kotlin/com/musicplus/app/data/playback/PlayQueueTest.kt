@@ -273,15 +273,18 @@ class PlayQueueTest {
     // ---- editing a queue that is playing ----
 
     @Test
-    fun addingSongsHandsOverTheLongerQueueWithoutMovingTheSongThatIsPlaying() = run {
+    fun addingSongsPutsThemAtTheEndWithoutTouchingTheSongThatIsPlaying() = run {
         queue.play(tracks(3), 1)
         settled(3)
         player.playFor(20_000)
+        val rebuilds = player.count("setMediaQueue")
+        val calledBefore = player.calls.size
         queue.addToQueue(listOf(track(3), track(4)))
         until { player.held.size == 5 }
         delay(60)
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
-        assertTrue("seekTo(20000)" in player.calls)
+        assertEquals(rebuilds, player.count("setMediaQueue"), "an add is not a new list for the player: ${player.calls}")
+        assertEquals(listOf("addMediaItems(2147483647, 2)"), player.calls.drop(calledBefore), "only the add was said to the player")
         val s = queue.snapshot()
         assertEquals(1, s.currentIndex)
         assertEquals(20_000L, s.positionMs)
@@ -290,33 +293,93 @@ class PlayQueueTest {
 
     /** The position used to be read before the queue was resolved, so a slow resolve replayed the stretch that had played meanwhile. */
     @Test
-    fun thePositionIsReadAfterTheResolveNotBefore() = run {
-        queue.play(tracks(5), 0)
-        settled(5)
+    fun thePositionOfASwapIsReadAfterTheResolveNotBefore() = run {
         sources.queueLatencyMs = 100
-        player.playFor(1_000)
-        queue.removeAt(3)
+        queue.play(tracks(5), 0)
+        until { queue.snapshot().isPlaying }
+        player.playFor(198_000) // so little is left that the swap, not the fill-in, is used
         delay(40)
-        player.playFor(30_000)
-        until { player.swaps.size == 3 }
-        delay(60)
-        assertTrue("seekTo(31000)" in player.calls, "put back at where it is now, not where it was: ${player.calls}")
+        player.playFor(1_500)
+        until { player.count("setMediaQueue") == 2 }
+        delay(80)
+        assertTrue("seekTo(199500)" in player.calls, "put back at where it is now, not where it was: ${player.calls}")
     }
 
+    /** Issue #23: removing and moving songs is told to the player as removals and moves, so the song that is playing is never rebuilt. */
     @Test
-    fun aRunOfEditsEndsAsOneHandOverWithTheFinalQueue() = run {
+    fun aRunOfEditsIsAppliedInPlaceAndThePlayerIsNeverRebuilt() = run {
         queue.play(tracks(6), 0)
         settled(6)
-        sources.queueLatencyMs = 50
+        player.playFor(30_000)
+        val rebuilds = player.count("setMediaQueue")
+        val callsBefore = player.calls.size
         queue.removeAt(5)
         queue.removeAt(4)
         queue.move(1, 1)
-        until { player.swaps.size == 3 }
-        delay(150)
-        assertEquals(3, player.swaps.size, "start, the first full hand-over, and ONE for all three edits")
+        until { player.heldTitles == listOf("t0", "t2", "t1", "t3") }
+        delay(60)
         assertEquals(queue.snapshot().titles, player.heldTitles, "the player holds exactly the queue that is shown")
+        assertEquals(rebuilds, player.count("setMediaQueue"), "no new list: ${player.calls}")
+        assertFalse(player.calls.drop(callsBefore).any { !it.startsWith("removeMediaItem") && !it.startsWith("moveMediaItem") }, "only removals and moves: ${player.calls}")
+        val s = queue.snapshot()
+        assertEquals(0, s.currentIndex)
+        assertEquals(30_000L, s.positionMs)
+        assertTrue(s.isPlaying)
+    }
+
+    @Test
+    fun editsBeforeThePlayingSongKeepItPlayingAtItsNewIndex() = run {
+        queue.play(tracks(5), 3)
+        settled(5)
+        player.playFor(10_000)
+        queue.clear()
+        until { player.held.size == 1 }
+        delay(60)
+        assertEquals(listOf("t3"), player.heldTitles)
+        assertEquals(0, queue.snapshot().currentIndex)
+        assertEquals(10_000L, queue.snapshot().positionMs)
+        assertEquals(1, player.count("setMediaQueue") , "only the start: ${player.calls}")
+        assertTrue(queue.snapshot().isPlaying)
+    }
+
+    @Test
+    fun aSongThatCannotBeFetchedIsNotAddedAndTheQueueShownIsTheOneThePlayerHolds() = run {
+        queue.play(tracks(4), 0)
+        settled(4)
+        sources.failQueue = IOException("no route")
+        queue.addToQueue(listOf(track(4)))
+        until { queue.snapshot().errorMessage != null }
+        assertEquals(4, queue.snapshot().queue.size, "the queue that is shown is the one the player holds")
         assertEquals(4, player.held.size)
-        assertEquals(listOf("t0", "t2", "t1", "t3"), player.heldTitles)
+        assertTrue(queue.snapshot().errorMessage!!.contains("Couldn't add to the queue"))
+    }
+
+    @Test
+    fun twoAddsInARowBothArriveInOrderAndNeitherRebuildsThePlayer() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        sources.queueLatencyMs = 40
+        val rebuilds = player.count("setMediaQueue")
+        queue.addToQueue(listOf(track(2)))
+        queue.addToQueue(listOf(track(3), track(4)))
+        until { player.held.size == 5 }
+        assertEquals(tracks(5).map { it.title }, player.heldTitles)
+        assertEquals(tracks(5).map { it.title }, queue.snapshot().titles)
+        assertEquals(rebuilds, player.count("setMediaQueue"))
+    }
+
+    @Test
+    fun anotherEditWhileAnAddIsStillResolvingHandsOverTheWholeListWhichHoldsIt() = run {
+        queue.play(tracks(3), 0)
+        settled(3)
+        sources.queueLatencyMs = 80
+        queue.addToQueue(listOf(track(3)))
+        delay(20)
+        queue.removeAt(1)
+        until { player.heldTitles == listOf("t0", "t2", "t3") }
+        delay(150)
+        assertEquals(listOf("t0", "t2", "t3"), player.heldTitles, "the add that was cancelled is in the list handed over, once")
+        assertEquals(queue.snapshot().titles, player.heldTitles)
     }
 
     @Test
@@ -328,17 +391,6 @@ class PlayQueueTest {
         delay(150)
         assertEquals(2, player.swaps.size, "the superseded hand-over never reached the player")
         assertEquals(4, player.held.size)
-    }
-
-    @Test
-    fun aQueueThatCannotBeFetchedIsPutBackAsItWas() = run {
-        queue.play(tracks(4), 0)
-        settled(4)
-        sources.failQueue = IOException("no route")
-        queue.removeAt(2)
-        until { queue.snapshot().errorMessage != null }
-        assertEquals(4, queue.snapshot().queue.size, "the queue that is shown is the one the player holds")
-        assertTrue(queue.snapshot().errorMessage!!.contains("Couldn't update the queue"))
     }
 
     @Test
@@ -397,9 +449,9 @@ class PlayQueueTest {
     fun shufflingPutsThePlayingSongFirstAndTurningItOffRestoresTheOrder() = run {
         queue.play(tracks(6), 3)
         settled(6)
+        val rebuilds = player.count("setMediaQueue")
         queue.setShuffle(true)
-        until { player.swaps.size == 3 }
-        delay(80)
+        delay(120)
         val shuffled = queue.snapshot()
         assertEquals("t3", shuffled.queue.first().title)
         assertEquals(0, shuffled.currentIndex)
@@ -407,11 +459,12 @@ class PlayQueueTest {
         assertEquals(shuffled.titles, player.heldTitles)
 
         queue.setShuffle(false)
-        until { player.swaps.size == 4 }
-        delay(80)
+        delay(120)
         assertEquals(tracks(6).map { it.title }, queue.snapshot().titles)
+        assertEquals(tracks(6).map { it.title }, player.heldTitles)
         assertEquals(3, queue.snapshot().currentIndex)
         assertTrue(queue.snapshot().isPlaying)
+        assertEquals(rebuilds, player.count("setMediaQueue"), "shuffling reorders in place; the song that is playing is not rebuilt: ${player.calls}")
     }
 
     @Test
@@ -630,8 +683,8 @@ class PlayQueueTest {
         queue.togglePlayPause()
         sources.queueLatencyMs = 20
         queue.removeAt(3)
-        until { player.swaps.size == 3 }
-        agree("during a hand-over")
+        until { player.held.size == 3 }
+        agree("after an edit")
     }
 
     private companion object {

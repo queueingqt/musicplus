@@ -234,6 +234,12 @@ class PlayQueue(
     private var epoch = 0
     private var startJob: Job? = null
     private var syncJob: Job? = null
+    /** The last of the appends being resolved for an in-place add (see [appendInPlace]); each waits for the one before it. */
+    private var appendJob: Job? = null
+    /** Counts in-place edits (and the full hand-overs that replace them), so only the latest one flips the hold back to [Hold.WHOLE]. */
+    private var editSeq = 0
+    /** True from an in-place edit until the player's own index has caught up with it: the player already holds the queue then, though the hold reads [Hold.PARTIAL]. */
+    private var inPlaceSettling = false
     private val handOverLock = Mutex()
 
     /** Set at the very top of [play]; once a real play has started this process, restoring old state over it is never correct again. */
@@ -252,6 +258,9 @@ class PlayQueue(
         epoch++
         startJob?.cancel()
         syncJob?.cancel()
+        appendJob?.cancel()
+        editSeq++
+        inPlaceSettling = false
     }
 
     // ---- reading the queue ----
@@ -406,6 +415,10 @@ class PlayQueue(
     private fun requestSync(waitForAudio: Boolean = false, swapOntoFile: Track? = null, fillQueue: Boolean = true, onFailure: (Throwable) -> Unit) {
         val forEpoch = epoch
         syncJob?.cancel()
+        // A full hand-over reads the latest queue, appends still being resolved included, so they need not finish on their own.
+        appendJob?.cancel()
+        editSeq++
+        inPlaceSettling = false
         syncJob = scope.launch {
             try {
                 // A song that is streaming has the connection to itself until audio is flowing.
@@ -567,8 +580,91 @@ class PlayQueue(
 
     // ---- editing the queue ----
 
-    /** Applies what [QueueEdits] worked out. */
-    private fun apply(edit: QueueEdit) = edit(edit.queue, edit.playingIndex)
+    /**
+     * Applies what [QueueEdits] worked out: in place when the player holds exactly the queue and nothing is bringing it up to date
+     * ([editInPlace]), otherwise by handing it the new list ([edit]).
+     */
+    private fun apply(edit: QueueEdit) {
+        if (!editInPlace(edit)) edit(edit.queue, edit.playingIndex)
+    }
+
+    /** The player holds exactly the queue, and no hand-over, swap or append is under way that would be working from a different list. */
+    private fun playerHoldsTheQueue(): Boolean =
+        playerHoldsTheQueueBeforeAppends() && appendJob?.isActive != true
+
+    /** As [playerHoldsTheQueue], except that appends still being resolved do not count against it: a further append just follows them. */
+    private fun playerHoldsTheQueueBeforeAppends(): Boolean =
+        (session.value.hold == Hold.WHOLE || (session.value.hold == Hold.PARTIAL && inPlaceSettling)) &&
+            loneItem == null && syncJob?.isActive != true && !handOverLock.isLocked
+
+    /**
+     * Removes, moves and reorders by telling the player which items go and which move, so the song that is playing is not touched: no
+     * pause, no re-prepare, no seek back to where it was (issue #23, which was the SDK's only edit being a whole new list). The queue
+     * changes at once and the hold is [Hold.PARTIAL] while the player's own index catches up (it moves when songs before the playing
+     * one go or a shuffle puts it first), then [Hold.WHOLE] again, so the screen never shows a row the player is not on.
+     * Returns false for an edit that cannot be told that way, or when the player is not in a state to take it.
+     */
+    private fun editInPlace(edit: QueueEdit): Boolean {
+        val order = edit.order ?: return false
+        if (!playerHoldsTheQueue()) return false
+        val before = session.value
+        val playing = queueIndex()
+        val newIndex = order.indexOf(playing)
+        if (newIndex < 0 || order.any { it !in before.queue.indices }) return false
+        val seq = ++editSeq
+        inPlaceSettling = true
+        session.update { it.copy(queue = edit.queue, pendingIndex = newIndex, hold = Hold.PARTIAL) }
+        for (op in PlayerOps.plan(before.queue.size, order)) {
+            when (op) {
+                is PlayerOps.Op.Remove -> player.removeMediaItem(op.index)
+                is PlayerOps.Op.Move -> player.moveMediaItem(op.from, op.to)
+            }
+        }
+        scope.launch {
+            withTimeoutOrNull(timing.swapIndexWaitMs) { player.currentMediaItemIndex.first { it == newIndex } }
+            if (seq == editSeq) {
+                inPlaceSettling = false
+                session.update { if (it.hold == Hold.PARTIAL) it.copy(hold = Hold.WHOLE) else it }
+            }
+            checkpoint()
+        }
+        return true
+    }
+
+    /**
+     * Adds [tracks] after the queue. The queue shows them at once; the player is given them as soon as they are on the phone, with
+     * `addMediaItems` at the end, which leaves the song that is playing alone. (An append used to hand the player the whole new
+     * list, so adding a song to the queue paused the one playing for a moment.) Appends wait for the one before them, and any other
+     * edit made meanwhile hands the player the whole list instead, which already holds them.
+     */
+    private fun appendInPlace(tracks: List<Track>) {
+        val forEpoch = epoch
+        session.update { it.copy(queue = it.queue + tracks) }
+        val previous = appendJob
+        appendJob = scope.launch {
+            try {
+                previous?.join()
+                val resolved = sources.resolveQueue(tracks, 0) { forEpoch == epoch } ?: return@launch
+                handOverLock.withLock {
+                    withContext(NonCancellable) {
+                        if (forEpoch != epoch) return@withContext
+                        player.addMediaItems(Int.MAX_VALUE, tracks.toItems(resolved))
+                        updateIf(forEpoch) { it.copy(streaming = it.streaming + streamingOf(tracks, resolved)) }
+                    }
+                }
+                if (forEpoch == epoch) checkpoint()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "could not add to the queue", e)
+                updateIf(forEpoch) { now ->
+                    // Take back what was shown, if nothing has been put after it; either way say why.
+                    val kept = if (now.queue.takeLast(tracks.size) == tracks) now.queue.dropLast(tracks.size) else now.queue
+                    now.copy(queue = kept, loadError = "Couldn't add to the queue: ${loadFailureReason(e)}")
+                }
+            }
+        }
+    }
 
     /**
      * Replaces the queue with [newQueue] keeping the song that is playing (at [explicitIndex] when the caller moved it, as a shuffle
@@ -599,7 +695,12 @@ class PlayQueue(
         if (tracks.isEmpty()) return
         awaitQueueRestored()
         val current = session.value.queue
-        if (current.isEmpty()) play(tracks, 0) else QueueEdits.append(current, tracks)?.let { apply(it) }
+        when {
+            current.isEmpty() -> play(tracks, 0)
+            // Appends chain on each other, so they only need the player to hold the queue as it was before the first of them.
+            playerHoldsTheQueueBeforeAppends() -> appendInPlace(tracks)
+            else -> QueueEdits.append(current, tracks)?.let { edit(it.queue, it.playingIndex) }
+        }
     }
 
     /** [addToQueue] on this queue's own scope, for a caller that is not a suspend function and must not depend on a screen's scope. [onDone] runs after the tracks are queued. */
