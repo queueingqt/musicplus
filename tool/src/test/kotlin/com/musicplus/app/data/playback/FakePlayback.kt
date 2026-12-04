@@ -65,6 +65,17 @@ class FakePlayer(private val scope: CoroutineScope, private val itemDurationMs: 
         }
     }
 
+    /** Like the real player: the item that is playing is not touched, and its index moves when items go in before it. */
+    override fun addMediaItems(index: Int, items: List<LightAudioItem>) {
+        calls += "addMediaItems($index, ${items.size})"
+        val at = index.coerceAtMost(held.size)
+        held = held.take(at) + items + held.drop(at)
+        swaps += held.map { it.metadata.title }
+        if (at <= index()) this.index.value += items.size
+    }
+
+    private fun index() = index.value
+
     override fun play() {
         calls += "play"
         playWhenReady = true

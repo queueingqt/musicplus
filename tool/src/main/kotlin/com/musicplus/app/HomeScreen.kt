@@ -119,7 +119,7 @@ private fun SetUpServerSplash(onSetUp: () -> Unit) {
     ) {
         LightText(text = "Welcome to Music +", variant = LightTextVariant.Heading)
         LightText(
-            text = "Connect to your Navidrome server to start browsing your library.",
+            text = "Connect to your Subsonic server to start browsing your library.",
             variant = LightTextVariant.Detail,
             align = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(top = 1f.gridUnitsAsDp(), bottom = 2f.gridUnitsAsDp()),

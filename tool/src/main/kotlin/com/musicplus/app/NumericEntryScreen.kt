@@ -41,8 +41,7 @@ private const val MAX_DIGITS = 5
  * start on its number layout instead: its constructor takes no initial-layout
  * parameter, and `Lp3KeyboardViewModel`'s own interface exposes
  * `layoutFlow`/`layoutOptionsFlow` read-only, no setter). Rather than fork
- * the swipe-typing keyboard machinery the way `MaskedTextInputEditor.kt` does
- * for masking, this sidesteps it entirely with a plain digit grid — the only
+ * the swipe-typing keyboard machinery, this sidesteps it entirely with a plain digit grid — the only
  * things on screen ARE digits, so there's no "defaults to letters" failure
  * mode possible at all, and no external-artifact limitation to work around.
  *

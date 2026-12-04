@@ -87,11 +87,37 @@ class PlayQueueTest {
         player.playFor(5_000)
         settled(5)
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
-        assertTrue("seekTo(5000)" in player.calls, "the song is put back where it was: ${player.calls}")
+        assertEquals(1, player.count("setMediaQueue"), "the playing song was never swapped out: ${player.calls}")
+        assertEquals(listOf("addMediaItems(1, 2)", "addMediaItems(0, 2)"), player.calls.filter { it.startsWith("add") }, "the rest went in around it")
+        assertTrue(player.calls.none { it.startsWith("seekTo") }, "nothing to put back: ${player.calls}")
         val s = queue.snapshot()
         assertEquals(2, s.currentIndex)
         assertEquals(5_000L, s.positionMs)
         assertTrue(s.isPlaying)
+    }
+
+    @Test
+    fun theRestOfTheQueueIsFilledInAroundTheSongThatIsPlaying() = run {
+        sources.queueLatencyMs = 40
+        queue.play(tracks(5), 2)
+        player.playFor(5_000)
+        settled(5)
+        assertEquals(listOf("pause", "setMediaQueue(1, 0)", "play", "addMediaItems(1, 2)", "addMediaItems(0, 2)"), player.calls.toList(), "one swap at the start, none after")
+        assertEquals(tracks(5).map { it.title }, player.heldTitles)
+        assertEquals(2, queue.snapshot().currentIndex)
+        assertEquals(5_000L, queue.snapshot().positionMs, "the song never stopped, so there is no position to put back")
+        assertTrue(queue.snapshot().isPlaying)
+    }
+
+    @Test
+    fun aSongAboutToEndIsHandedOverBySwapInsteadOfFilledAround() = run {
+        sources.queueLatencyMs = 40
+        queue.play(tracks(5), 2)
+        player.playFor(199_000) // a finished item would move on to the first song inserted after it
+        settled(5)
+        assertEquals(2, player.count("setMediaQueue"), "the swap puts it back where it was: ${player.calls}")
+        assertEquals(0, player.count("addMediaItems"))
+        assertEquals(tracks(5).map { it.title }, player.heldTitles)
     }
 
     /** #47: the icon and the index must not move through the hand-over (the icon used to go PAUSE, PLAY, PAUSE, PLAY, PAUSE). */
@@ -103,7 +129,7 @@ class PlayQueueTest {
         queue.play(tracks(5), 2)
         settled(5)
         val fromPlaying = seen.dropWhile { !it.isPlaying }
-        assertTrue(fromPlaying.size > 3)
+        assertTrue(fromPlaying.isNotEmpty())
         assertTrue(fromPlaying.all { it.isPlaying }, "the play/pause icon never left playing")
         val once = seen.filter { it.queue.isNotEmpty() }
         assertTrue(once.all { it.currentIndex == 2 }, "the index never left the song that was tapped: ${once.map { it.currentIndex }.distinct()}")

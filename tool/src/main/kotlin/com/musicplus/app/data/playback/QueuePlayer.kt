@@ -26,6 +26,12 @@ interface QueuePlayer {
     suspend fun awaitReady(): Boolean
 
     fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int)
+
+    /**
+     * Inserts [items] at [index] in one update, shifting later items back, without touching the item that is playing: no pause, no
+     * re-prepare (SDK 0.4.x). Inserting before the current item moves its index; [currentMediaItemIndex] follows.
+     */
+    fun addMediaItems(index: Int, items: List<LightAudioItem>)
     fun play()
     fun pause()
     fun seekTo(ms: Long)
@@ -46,12 +52,20 @@ class LightQueuePlayer(private val player: LightAudioPlayer) : QueuePlayer {
 
     override suspend fun awaitReady() = player.awaitReady()
     override fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int) = player.setMediaQueue(items, startIndex)
+    override fun addMediaItems(index: Int, items: List<LightAudioItem>) = player.addMediaItems(index, items)
     override fun play() = player.play()
     override fun pause() = player.pause()
     override fun seekTo(ms: Long) = player.seekTo(ms)
-    override fun skipBack() = player.skipBack()
-    override fun skipForward() = player.skipForward()
+    // The SDK dropped skipBack()/skipForward() (0.4.x); the 15 s step is ours now, clamped to the item.
+    override fun skipBack() = player.seekTo((player.positionMs.value - SKIP_MS).coerceAtLeast(0L))
+    override fun skipForward() {
+        val duration = player.durationMs.value
+        val target = player.positionMs.value + SKIP_MS
+        player.seekTo(if (duration > 0) target.coerceAtMost(duration) else target)
+    }
     override fun skipToNext() = player.skipToNext()
     override fun skipToPrevious() = player.skipToPrevious()
     override fun release() = player.release()
 }
+
+private const val SKIP_MS = 15_000L

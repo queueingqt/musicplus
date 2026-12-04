@@ -316,6 +316,7 @@ class PlayQueue(
         hasStartedRealPlay = true
         onNewPlay()
         supersede()
+        loneItem = null // until this play's own starting song is given to the player
         // One assignment: the new queue, with nothing yet given to the player for it, and loading from this moment (so the icon shows
         // it even while the player is not ready).
         session.update { it.copy(queue = tracks, pendingIndex = startIndex, hold = Hold.NOTHING, holdingPlaying = null, loading = true, loadError = null) }
@@ -329,6 +330,13 @@ class PlayQueue(
         val startEpoch = epoch
         return scope.launch { startPlayback(startEpoch, tracks, startIndex) }.also { startJob = it }
     }
+
+    /**
+     * What the player holds when it holds only the song [startPlayback] gave it: that song and the source it was given. While set,
+     * [handOver] can fill the queue in around the playing song instead of replacing the player's list (which pauses it for about half
+     * a second and has to put it back where it was). Cleared by anything that gives the player a list of its own.
+     */
+    private var loneItem: Pair<String, SongSource>? = null
 
     private suspend fun startPlayback(startEpoch: Int, tracks: List<Track>, startIndex: Int) {
         val startTrack = tracks[startIndex]
@@ -351,6 +359,7 @@ class PlayQueue(
             if (startEpoch != epoch) return // a newer play began while this resolved; it owns the player
             streaming = source is SongSource.Streamed
             player.setMediaQueue(listOf(startTrack.toItem(source)), 0)
+            loneItem = startTrack.id to source
             session.update {
                 it.copy(
                     streaming = streamingOf(listOf(startTrack), listOf(source)),
@@ -426,11 +435,13 @@ class PlayQueue(
             withContext(NonCancellable) {
                 if (forEpoch != epoch) return@withContext
                 val target = wanted.pendingIndex
+                if (fillInAroundPlayingSong(forEpoch, wanted.queue, resolved, target)) return@withContext
                 val savedPositionMs = player.positionMs.value
                 val wasPlaying = shownPlaying()
                 // The player's own index is meaningless until the swap lands; the queue's is what the screen shows meanwhile.
                 updateIf(forEpoch) { it.copy(hold = Hold.PARTIAL, pendingIndex = target, holdingPlaying = wasPlaying) }
                 try {
+                    loneItem = null
                     player.setMediaQueue(wanted.queue.toItems(resolved), target)
                     updateIf(forEpoch) { it.copy(streaming = streamingOf(wanted.queue, resolved)) }
                     // Flip only once the player's own index has caught up, so the switch changes nothing on screen (issue #47).
@@ -452,6 +463,32 @@ class PlayQueue(
             }
         }
         if (forEpoch == epoch) checkpoint()
+    }
+
+    /**
+     * The hand-over without a swap: when the player still holds only the starting song, and the queue's own source for that song is
+     * the one it was given, the songs before it and after it are inserted around it. It keeps playing the whole time (no pause, no
+     * position to put back, nothing to hold on screen), which is what [handOver]'s swap cannot do. Returns false, having changed
+     * nothing, when the swap is needed: the player holds something else, the song is about to end (a finished item would move on to
+     * the first inserted one), or its source changed (a stream that is now on the phone is swapped onto the file, which is what makes
+     * it seekable).
+     */
+    private suspend fun fillInAroundPlayingSong(forEpoch: Int, queue: List<Track>, resolved: List<SongSource>, target: Int): Boolean {
+        val lone = loneItem ?: return false
+        if (queue.size < 2 || target !in queue.indices || lone != (queue[target].id to resolved[target])) return false
+        if (player.currentMediaItemIndex.value != 0) return false
+        val duration = player.durationMs.value
+        if (duration <= 0L || duration - player.positionMs.value < IN_PLACE_MIN_REMAINING_MS) return false
+        val items = queue.toItems(resolved)
+        loneItem = null
+        // After the playing song first, so the indices of the ones before it are still what they were when they go in.
+        if (target < items.lastIndex) player.addMediaItems(1, items.subList(target + 1, items.size))
+        if (target > 0) player.addMediaItems(0, items.subList(0, target))
+        updateIf(forEpoch) { it.copy(hold = Hold.PARTIAL, pendingIndex = target) }
+        // Flip only once the player's own index has caught up, so the switch changes nothing on screen (issue #47).
+        withTimeoutOrNull(timing.swapIndexWaitMs) { player.currentMediaItemIndex.first { it == target } }
+        updateIf(forEpoch) { it.copy(hold = Hold.WHOLE, streaming = streamingOf(queue, resolved)) }
+        return true
     }
 
     /** Suspends until the player reports audio playing or an error, or [Timing.streamStartWaitMs] passes. */
@@ -779,5 +816,8 @@ class PlayQueue(
 
         /** The player's own "previous" restarts the song instead of going back once it is this far in. */
         const val PREVIOUS_RESTARTS_AFTER_MS = 3_000L
+
+        /** Songs are filled in around the playing one only while it has at least this long to go (see [fillInAroundPlayingSong]). */
+        const val IN_PLACE_MIN_REMAINING_MS = 3_000L
     }
 }

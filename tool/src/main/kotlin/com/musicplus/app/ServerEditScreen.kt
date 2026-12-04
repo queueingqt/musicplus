@@ -23,6 +23,7 @@ import com.musicplus.app.data.ServerProfile
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightIcons
@@ -238,18 +239,14 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                     },
                 )
 
-                // Same tap-to-edit pattern as the fields above, but opens
-                // MaskedTextEditScreen (not TextEditScreen) so the password is masked
-                // while actively being typed, not just in this read-only summary.
-                // See MaskedTextInputEditor.kt's file header for why a separate,
-                // duplicated editor was needed — tracked issue #2
+                // The SDK's editText masks it natively (password = true: dots, single line, never capitalized).
                 LightTextField(
                     label = "Password",
                     value = if (password.isBlank()) "" else "•".repeat(password.length),
                     placeholder = "Password",
                     onClick = {
-                        navigateTo({ a -> MaskedTextEditScreen(a, "Password", password) }) { result ->
-                            viewModel.onPasswordChange(result)
+                        editText(title = "Password", text = password, password = true) { result ->
+                            if (result is LightTextEditResult.Submitted) viewModel.onPasswordChange(result.text)
                         }
                     },
                 )

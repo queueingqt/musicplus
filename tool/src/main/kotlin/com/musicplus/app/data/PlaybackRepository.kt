@@ -23,6 +23,7 @@ import com.thelightphone.sdk.SealedLightContext
 import com.thelightphone.sdk.audio.LightAudio
 import com.thelightphone.sdk.audio.LightAudioErrorKind
 import com.thelightphone.sdk.audio.LightAudioPlayback
+import com.thelightphone.sdk.audio.LightPlayerSpec
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +88,7 @@ class PlaybackRepository(
 
     // The queue and the player under one owner (#62).
     private val playQueue: PlayQueue = PlayQueue(
-        player = LightQueuePlayer(audio.newPlayer(playback = LightAudioPlayback.Detached)),
+        player = LightQueuePlayer(audio.newPlayer(LightPlayerSpec(playback = LightAudioPlayback.Detached))),
         sources = sources,
         scope = scope,
         isPlayable = { TrackAvailability.isPlayable(it) },
