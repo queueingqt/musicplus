@@ -47,6 +47,7 @@ import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SealedLightContext
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.ui.LightBarButton
+import com.thelightphone.sdk.ui.LightBarButtonDefaults
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIconConfiguration
@@ -277,6 +278,7 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                                 remember(icon, tint) { SpinningPainter(icon, tint, spin) },
                                 viewModel::togglePlayPause,
                                 contentDescription = "Loading",
+                                sizeUnits = LightBarButtonDefaults.ICON_SIZE_UNITS / 2,
                             )
                         } else {
                             LightBarButton.LightIcon(

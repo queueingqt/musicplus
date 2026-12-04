@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.painter.Painter
 private const val SPIN_MILLIS = 1_000
 
 /**
- * Degrees a loading icon has turned, one turn a second. Call it only while something is loading: it runs for as long as the
+ * Degrees a loading icon has turned, one turn a second, counter-clockwise (the way the REFRESH arrows point). Call it only while something is loading: it runs for as long as the
  * composable that called it stays in composition, so a call made unconditionally would keep the screen redrawing.
  * The value is read where it is drawn (a `graphicsLayer` block, or [SpinningPainter]), so a turn redraws the icon alone.
  *
@@ -28,7 +28,7 @@ fun rememberSpinDegrees(): State<Float> {
     val degrees = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
-        while (true) withFrameNanos { now -> degrees.floatValue = ((now - start) / 1_000_000 % SPIN_MILLIS) * 360f / SPIN_MILLIS }
+        while (true) withFrameNanos { now -> degrees.floatValue = -((now - start) / 1_000_000 % SPIN_MILLIS) * 360f / SPIN_MILLIS }
     }
     return degrees
 }
