@@ -59,6 +59,7 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -116,6 +117,14 @@ private fun seekButton(enabled: Boolean, icon: LightIconConfiguration, descripti
 fun resolveAlbumArtId(track: Track?, albums: List<Album>, hint: AlbumArtHint?): String? =
     hint?.coverArtIdFor(track) ?: albums.find { it.id == track?.albumId }?.coverArtId ?: track?.coverArtId
 
+/**
+ * The art id as the screen shows it, live. Keyed on the current track, not on the whole playback state: that state changes with every
+ * playback tick (about four a second), and each change used to run [resolveAlbumArtId]'s scan over every album (2,154 on the phone)
+ * for an answer that cannot have changed (issue #56). Both Now Playing and the full-screen art use it.
+ */
+fun albumArtIdFlow(state: Flow<PlaybackState>, albums: Flow<List<Album>>, hint: Flow<AlbumArtHint?>): Flow<String?> =
+    combine(state.map { it.currentTrack }.distinctUntilChanged(), albums, hint) { track, all, h -> resolveAlbumArtId(track, all, h) }
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PlayerScreenViewModel(
     private val playback: PlaybackRepository,
@@ -142,11 +151,9 @@ class PlayerScreenViewModel(
     // albums list, so a song that was started without a hint (from a list, a
     // playlist, or restored at launch) has its art on the first frame too;
     // the live albums flow below only confirms it (issue #54).
-    val albumArtId: StateFlow<String?> = combine(
+    val albumArtId: StateFlow<String?> = albumArtIdFlow(
         state, libraryRepository.observeAlbums(), playback.albumArtHint,
-    ) { s, albums, hint ->
-        resolveAlbumArtId(s.currentTrack, albums, hint)
-    }.screenState(
+    ).screenState(
         viewModelScope,
         resolveAlbumArtId(playback.currentSnapshot().currentTrack, appState.library.albums.value.value, playback.albumArtHint.value),
     )

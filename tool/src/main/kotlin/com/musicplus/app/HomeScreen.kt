@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
 import com.musicplus.app.data.AppGraph
 import com.musicplus.app.data.AppState
+import com.musicplus.app.data.PlaybackRepositoryHolder
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
@@ -52,7 +54,7 @@ class HomeScreenViewModel(appState: AppState) : LightViewModel<Unit>() {
 }
 
 @InitialScreen
-class HomeScreen(activity: SealedLightActivity) : LightScreen<Unit, HomeScreenViewModel>(activity) {
+class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, HomeScreenViewModel>(activity) {
     override val viewModelClass = HomeScreenViewModel::class.java
 
     // HomeScreen is @InitialScreen, so this is the first thing to ask for the app state, and asking is what builds the composition root
@@ -64,6 +66,11 @@ class HomeScreen(activity: SealedLightActivity) : LightScreen<Unit, HomeScreenVi
     @Composable
     override fun Content() {
         val isConfigured by viewModel.isConfigured.collectAsState()
+
+        // A queue saved by the last run shows in the mini-player from the start (issue #55).
+        LaunchedEffect(isConfigured) {
+            if (isConfigured) PlaybackRepositoryHolder.createIfAQueueIsSaved(activity, AppGraph.from(lightContext))
+        }
 
         // Root screen — no back button (see AlbumListScreen etc. for the
         // leftButton = BACK pattern every non-root screen uses).

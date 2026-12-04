@@ -235,7 +235,16 @@ class PlaybackRepository(
  * activity reference too by construction, but it's ignored once created).
  */
 object PlaybackRepositoryHolder {
-    @Volatile private var instance: PlaybackRepository? = null
+    private val created = kotlinx.coroutines.flow.MutableStateFlow<PlaybackRepository?>(null)
+    private var instance: PlaybackRepository?
+        get() = created.value
+        set(value) { created.value = value }
+
+    /**
+     * The repository once something has created it, for a screen that must appear when it does (the mini-player, which is drawn from a
+     * queue restored at launch). Never creates it, like [peek].
+     */
+    val current: kotlinx.coroutines.flow.StateFlow<PlaybackRepository?> get() = created
 
     /** [graph]: the whole composition root rather than threading each of the repositories/DAOs this needs individually through every call site — see AppGraph.Graph. */
     fun get(
@@ -262,6 +271,15 @@ object PlaybackRepositoryHolder {
      * by creating a player before anything has actually been asked to play.
      */
     fun peek(): PlaybackRepository? = instance
+
+    /**
+     * Creates the repository at launch when a queue was saved, so the mini-player shows it (issue #55). Creating one used to wait for
+     * a play, so a restored queue stayed invisible until something happened to build the repository. Does nothing without a saved
+     * queue, so nobody who has never played anything gets a player they did not ask for.
+     */
+    suspend fun createIfAQueueIsSaved(sealedActivity: com.thelightphone.sdk.SealedLightActivity, graph: AppGraph.Graph) {
+        if (instance == null && graph.database.queueDao().count() > 0) get(sealedActivity, graph)
+    }
 }
 
 /**

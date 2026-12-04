@@ -359,6 +359,10 @@ interface QueueDao {
     @Query("DELETE FROM queue_items")
     suspend fun clear()
 
+    /** How many songs are saved, for "is there a queue to show" without reading it. */
+    @Query("SELECT COUNT(*) FROM queue_items")
+    suspend fun count(): Int
+
     @Insert
     suspend fun insertAll(items: List<QueueItemEntity>)
 }

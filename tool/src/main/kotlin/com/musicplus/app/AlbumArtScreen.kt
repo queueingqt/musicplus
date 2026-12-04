@@ -22,7 +22,6 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 
 class AlbumArtScreenViewModel(
     private val playback: PlaybackRepository,
@@ -43,11 +42,9 @@ class AlbumArtScreenViewModel(
     // first frame had no URL at all, so the placeholder showed until the live albums flow below emitted
     // (about 450 ms measured). The album is the same one Now Playing is showing, so its art is already
     // in memory (issue #54).
-    val albumArtId: StateFlow<String?> = combine(
+    val albumArtId: StateFlow<String?> = albumArtIdFlow(
         state, libraryRepository.observeAlbums(), playback.albumArtHint,
-    ) { s, albums, hint ->
-        resolveAlbumArtId(s.currentTrack, albums, hint)
-    }.screenState(
+    ).screenState(
         viewModelScope,
         resolveAlbumArtId(playback.currentSnapshot().currentTrack, appState.library.albums.value.value, playback.albumArtHint.value),
     )

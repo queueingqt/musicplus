@@ -355,6 +355,22 @@ class PlayQueueTest {
     }
 
     @Test
+    fun everyAddSaysSoWhateverMenuItCameFrom() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        queue.addToQueue(listOf(track(2)))
+        queue.addToQueue(listOf(track(3), track(4), track(5)))
+        assertEquals(listOf("Added \"t2\" to the queue", "Added 3 songs to the queue"), notes.toList())
+    }
+
+    @Test
+    fun addingToAnEmptyQueueStartsItAndNeedsNoNote() = run {
+        queue.addToQueue(tracks(2))
+        until { queue.snapshot().isPlaying }
+        assertTrue(notes.isEmpty(), "$notes")
+    }
+
+    @Test
     fun twoAddsInARowBothArriveInOrderAndNeitherRebuildsThePlayer() = run {
         queue.play(tracks(2), 0)
         settled(2)

@@ -117,7 +117,7 @@ fun MusicPlusScaffold(
  */
 @Composable
 private fun MiniPlayerBar(onClick: () -> Unit, onSleepTimerClick: () -> Unit) {
-    val playback = PlaybackRepositoryHolder.peek() ?: return
+    val playback = PlaybackRepositoryHolder.current.collectAsState().value ?: return
     val state by playback.state.collectAsState(initial = playback.currentSnapshot())
     val track = state.currentTrack ?: return
 
