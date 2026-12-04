@@ -22,11 +22,12 @@ class TrackSourcesTest {
     private val cache = StreamCache(File(root, "streamcache"), FetchGate({ true }), listingTtlMs = 0)
 
     /** The server, as far as a song's source is concerned: it hands out URLs and writes files, and remembers being asked. */
-    private class FakeStreams(private val scheme: String = "https") : SongStreams {
+    private class FakeStreams(private val scheme: String = "https", private val fetchTakesMs: Long = 0) : SongStreams {
         val fetched = CopyOnWriteArrayList<String>()
         override fun streamUrl(songId: String, maxBitRateKbps: Int?) = "$scheme://server/stream?id=$songId&kbps=$maxBitRateKbps"
         override suspend fun streamToFile(songId: String, destination: File, maxBitRateKbps: Int?, lease: FetchGate.Lease?) {
             fetched += songId
+            kotlinx.coroutines.delay(fetchTakesMs)
             destination.writeBytes(ByteArray(8))
         }
     }
@@ -46,6 +47,7 @@ class TrackSourcesTest {
         streamKbps = { kbpsAsked++; kbps },
         onWifi = { wifi },
         canStream = { playerCanFetch },
+        fileFirstWaitMs = 100,
     )
 
     @AfterTest
@@ -81,12 +83,31 @@ class TrackSourcesTest {
 
     @Test
     fun aDownloadWhoseFileIsGoneIsTreatedAsNotDownloaded() = runBlocking<Unit> {
+        wifi = false
         val source = sources.resolveStart(track("a", localFilePath = File(root, "removed.flac").path))
         assertIs<SongSource.Streamed>(source)
     }
 
+    /** On Wi-Fi the file is usually there in seconds: the start waits for it, so the song is seekable from the first second and never swapped. */
+    @Test
+    fun onWifiTheStartPlaysFromTheSongsOwnFileWhenItArrivesInTime() = runBlocking<Unit> {
+        val source = sources.resolveStart(track("a"))
+        assertEquals(SongSource.OnPhone(cache.file("srv:a", 192)), source)
+        assertTrue(source.seekable)
+        assertEquals(listOf("srv:a"), fetched)
+    }
+
+    @Test
+    fun onWifiASlowFileFallsBackToStreamingSoAudioStillStarts() = runBlocking<Unit> {
+        api = FakeStreams(fetchTakesMs = 5_000)
+        val source = sources.resolveStart(track("a"))
+        assertIs<SongSource.Streamed>(source)
+        assertFalse(source.seekable)
+    }
+
     @Test
     fun anUncachedSongIsStreamedSoAudioStartsAtOnceAndItsFileIsNotFetchedHere() = runBlocking<Unit> {
+        wifi = false // off Wi-Fi a cellular fetch can take a minute: nothing waits for it
         val source = sources.resolveStart(track("a"))
         assertEquals(SongSource.Streamed("https://server/stream?id=srv:a&kbps=192", transcoded = true), source)
         assertEquals(emptyList(), fetched)
@@ -94,6 +115,7 @@ class TrackSourcesTest {
 
     @Test
     fun aTranscodedStreamCannotSeekButAnOriginalOneCan() = runBlocking<Unit> {
+        wifi = false
         assertFalse(sources.resolveStart(track("a")).seekable)
         kbps = null
         assertTrue(sources.resolveStart(track("a")).seekable)
@@ -111,6 +133,7 @@ class TrackSourcesTest {
     /** A copy kept at another quality is not "already have it at the quality wanted now": it is streamed and fetched afresh. */
     @Test
     fun aCopyAtAnotherQualityDoesNotCount() = runBlocking<Unit> {
+        wifi = false
         cachedAlready("a", kbps = 320)
         assertIs<SongSource.Streamed>(sources.resolveStart(track("a")))
     }
@@ -127,6 +150,7 @@ class TrackSourcesTest {
     /** The one policy for both schemes: what decides is whether the player can fetch the URL, not which scheme it has. */
     @Test
     fun httpAndHttpsAreTreatedAlike() = runBlocking<Unit> {
+        wifi = false
         api = FakeStreams(scheme = "http")
         assertEquals("http://server/stream?id=srv:a&kbps=192", (sources.resolveStart(track("a")) as SongSource.Streamed).url)
         api = FakeStreams(scheme = "https")

@@ -46,13 +46,13 @@ class FakePlayer(private val scope: CoroutineScope, private val itemDurationMs: 
 
     override suspend fun awaitReady() = ready
 
-    override fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int) {
-        calls += "setMediaQueue(${items.size}, $startIndex)"
+    override fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int, startPositionMs: Long) {
+        calls += if (startPositionMs > 0) "setMediaQueue(${items.size}, $startIndex, $startPositionMs)" else "setMediaQueue(${items.size}, $startIndex)"
         held = items
         swaps += items.map { it.metadata.title }
         failure.value = null
         index.value = startIndex
-        position.value = 0
+        position.value = startPositionMs
         duration.value = 0
         playing.value = false
         val mine = ++swapGeneration

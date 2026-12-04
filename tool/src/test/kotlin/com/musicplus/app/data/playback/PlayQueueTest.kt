@@ -110,6 +110,23 @@ class PlayQueueTest {
     }
 
     @Test
+    fun aStreamedSongIsPutOnItsFileOnceWithItsPositionAndTheRestGoesInAroundIt() = run {
+        sources.streamStart = true
+        sources.queueLatencyMs = 40
+        queue.play(tracks(5), 2)
+        player.playFor(5_000)
+        settled(5)
+        val calls = player.calls.toList()
+        assertEquals(2, calls.count { it.startsWith("setMediaQueue") }, "the stream, then its file; never a third swap: $calls")
+        assertTrue("setMediaQueue(1, 0, 5000)" in calls, "the file takes over from where the stream was, in the one call: $calls")
+        assertTrue(calls.none { it.startsWith("seekTo") }, "no separate seek: $calls")
+        assertEquals(listOf("addMediaItems(1, 2)", "addMediaItems(0, 2)"), calls.filter { it.startsWith("add") }, "the queue goes in around the file")
+        assertEquals(tracks(5).map { it.title }, player.heldTitles)
+        assertTrue(queue.snapshot().canSeek, "on its file the song can seek")
+        assertEquals(2, queue.snapshot().currentIndex)
+    }
+
+    @Test
     fun aSongAboutToEndIsHandedOverBySwapInsteadOfFilledAround() = run {
         sources.queueLatencyMs = 40
         queue.play(tracks(5), 2)

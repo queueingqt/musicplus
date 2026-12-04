@@ -25,7 +25,7 @@ interface QueuePlayer {
 
     suspend fun awaitReady(): Boolean
 
-    fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int)
+    fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int, startPositionMs: Long = 0L)
 
     /**
      * Inserts [items] at [index] in one update, shifting later items back, without touching the item that is playing: no pause, no
@@ -51,7 +51,7 @@ class LightQueuePlayer(private val player: LightAudioPlayer) : QueuePlayer {
     override val error get() = player.error
 
     override suspend fun awaitReady() = player.awaitReady()
-    override fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int) = player.setMediaQueue(items, startIndex)
+    override fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int, startPositionMs: Long) = player.setMediaQueue(items, startIndex, startPositionMs)
     override fun addMediaItems(index: Int, items: List<LightAudioItem>) = player.addMediaItems(index, items)
     override fun play() = player.play()
     override fun pause() = player.pause()

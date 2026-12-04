@@ -384,6 +384,8 @@ class PlayQueue(
         if (tracks.size > 1 || streaming) {
             requestSync(
                 waitForAudio = streaming,
+                swapOntoFile = startTrack.takeIf { streaming },
+                fillQueue = tracks.size > 1,
                 onFailure = { e ->
                     // The current song is already playing; only the rest of the queue could not be fetched. Keep playing it, and say
                     // what happened: "next" still works.
@@ -399,14 +401,15 @@ class PlayQueue(
      * Asks for the player to be brought up to the queue as it is now. Cancels a hand-over still resolving: the one asked for last
      * reads the latest queue, so a run of edits ends as one.
      */
-    private fun requestSync(waitForAudio: Boolean = false, onFailure: (Throwable) -> Unit) {
+    private fun requestSync(waitForAudio: Boolean = false, swapOntoFile: Track? = null, fillQueue: Boolean = true, onFailure: (Throwable) -> Unit) {
         val forEpoch = epoch
         syncJob?.cancel()
         syncJob = scope.launch {
             try {
                 // A song that is streaming has the connection to itself until audio is flowing.
                 if (waitForAudio) awaitAudioStarted()
-                handOver(forEpoch)
+                swapOntoFile?.let { swapPlayingStreamOntoItsFile(forEpoch, it) }
+                if (fillQueue) handOver(forEpoch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -463,6 +466,44 @@ class PlayQueue(
             }
         }
         if (forEpoch == epoch) checkpoint()
+    }
+
+    /**
+     * Puts the song that is playing, as a stream, onto its own file the moment that file is on the phone: a transcode has no length so
+     * it cannot seek, and this is what makes it seekable. One player call carries the position (`setMediaQueue`'s start position,
+     * SDK 0.4.x), so the song carries on from where it was after the player's own re-prepare of a local file, a fraction of what
+     * the swap inside [handOver] costs: that one waits for every other song of the queue to download first, then pauses, re-seeks
+     * and resumes in separate steps (about 2 s of silence on the phone). Done here, early and alone, the queue is then filled in
+     * around the file by [fillInAroundPlayingSong] and nothing else touches what is playing.
+     */
+    private suspend fun swapPlayingStreamOntoItsFile(forEpoch: Int, track: Track) {
+        val lone = loneItem ?: return
+        if (lone.first != track.id || lone.second !is SongSource.Streamed) return
+        val file = sources.resolveQueue(listOf(track), 0) { forEpoch == epoch }?.singleOrNull() ?: return
+        if (file !is SongSource.OnPhone) return
+        handOverLock.withLock {
+            withContext(NonCancellable) {
+                if (forEpoch != epoch || loneItem?.first != track.id) return@withContext
+                val duration = player.durationMs.value
+                val positionMs = player.positionMs.value
+                if (duration > 0L && duration - positionMs < IN_PLACE_MIN_REMAINING_MS) return@withContext // the swap in handOver will do
+                val wasPlaying = shownPlaying()
+                updateIf(forEpoch) { it.copy(holdingPlaying = wasPlaying) }
+                try {
+                    val swappedAt = System.nanoTime()
+                    player.setMediaQueue(listOf(track.toItem(file)), 0, positionMs)
+                    loneItem = track.id to file
+                    updateIf(forEpoch) { it.copy(streaming = streamingOf(listOf(track), listOf(file))) }
+                    if (wasPlaying) {
+                        val resumed = withTimeoutOrNull(timing.handOverResumeWaitMs) { player.isPlaying.first { it } } != null
+                        AppLogger.d(TAG, "swapped \"${track.title}\" onto its file at ${positionMs} ms; audio ${if (resumed) "back" else "NOT back"} after ${(System.nanoTime() - swappedAt) / 1_000_000} ms")
+                    }
+                    delay(timing.handOverSettleMs)
+                } finally {
+                    session.update { it.copy(holdingPlaying = null) }
+                }
+            }
+        }
     }
 
     /**

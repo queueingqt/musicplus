@@ -7,6 +7,7 @@ import com.musicplus.app.data.ServerScope
 import com.musicplus.app.data.playerCanFetch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 
@@ -84,10 +85,27 @@ class TrackSources(
     private val onWifi: () -> Boolean,
     /** Whether the player itself may fetch this URL. Asked of the platform (see [playerCanFetch]); a parameter so it can be answered in a test. */
     private val canStream: (url: String) -> Boolean = ::playerCanFetch,
+    /** How long a start on Wi-Fi waits for the song's own file before streaming it; a parameter so a test need not wait seconds. */
+    private val fileFirstWaitMs: Long = FILE_FIRST_WAIT_MS,
 ) : SongSources {
-    /** The song a play starts from: fetched at the top priority, or streamed when it is not cached, so audio begins at once. */
-    override suspend fun resolveStart(track: Track): SongSource =
-        resolve(track, streamKbps(), streamIfUncached = true) { FetchGate.Priority.NOW_PLAYING }
+    /**
+     * The song a play starts from: fetched at the top priority, or streamed when it is not cached, so audio begins at once.
+     *
+     * A transcoded stream has no length, so it cannot seek, and putting the song on its file once that lands means swapping the
+     * source under it: about a second of silence on the phone, whatever the app does around it. So on Wi-Fi, where a song's file is
+     * usually on the phone within seconds, the start waits up to [FILE_FIRST_WAIT_MS] for the file and plays from it: seekable from
+     * the first second and never swapped. If it is not there in time (a slow link, a long song) the stream starts as before and the
+     * swap stays the fallback. Off Wi-Fi the wait is not worth it: a cellular fetch took a minute on the phone.
+     */
+    override suspend fun resolveStart(track: Track): SongSource {
+        val kbps = streamKbps()
+        if (onWifi()) {
+            val file = withTimeoutOrNull(fileFirstWaitMs) { resolve(track, kbps, streamIfUncached = false) { FetchGate.Priority.NOW_PLAYING } }
+            if (file != null) return file
+            AppLogger.d(TAG, "resolveStart(${track.id}): its file was not on the phone within $fileFirstWaitMs ms, streaming it")
+        }
+        return resolve(track, kbps, streamIfUncached = true) { FetchGate.Priority.NOW_PLAYING }
+    }
 
     /**
      * Every song of [tracks], with the one playing at [current]. Whatever is not cached and is worth fetching ahead is fetched
@@ -150,5 +168,8 @@ class TrackSources(
 
         /** How many songs after the playing one count as "up next": fetched ahead off Wi-Fi, and served next by [FetchGate]. */
         const val UP_NEXT_COUNT = 3
+
+        /** How long a play on Wi-Fi waits for the song's own file before streaming it (see [resolveStart]). */
+        const val FILE_FIRST_WAIT_MS = 5_000L
     }
 }
