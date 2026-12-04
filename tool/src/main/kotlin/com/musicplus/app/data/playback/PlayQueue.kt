@@ -185,6 +185,8 @@ class PlayQueue(
         /** Caps the wait for the new list's duration before seeking (a seek before it is known clamps to 0, see [QueuePlayer]). */
         val durationWaitMs: Long = 5_000L,
         val handOverResumeWaitMs: Long = 1_500L,
+        /** How long the loading icon stays up after a stream is swapped onto its file: the swap was silent for 1 to 2.2 s on the phone, longer for a long song. */
+        val swapResumeWaitMs: Long = 6_000L,
         /** The player bounced for about 0.8 s after a hand-over on the phone; this covers it. */
         val handOverSettleMs: Long = 800L,
         /** The longest anything waits for the saved queue to be restored. */
@@ -488,19 +490,24 @@ class PlayQueue(
                 val positionMs = player.positionMs.value
                 if (duration > 0L && duration - positionMs < IN_PLACE_MIN_REMAINING_MS) return@withContext // the swap in handOver will do
                 val wasPlaying = shownPlaying()
-                updateIf(forEpoch) { it.copy(holdingPlaying = wasPlaying) }
+                // The swap is about a second of silence. Showing "playing" through it, as the hand-over does to keep the icon from
+                // bouncing, reads as a fault; the loading icon says what is happening, once, and PAUSE comes back with the audio.
+                if (wasPlaying) updateIf(forEpoch) { it.copy(holdingPlaying = false, loading = true) }
                 try {
                     val swappedAt = System.nanoTime()
                     player.setMediaQueue(listOf(track.toItem(file)), 0, positionMs)
                     loneItem = track.id to file
                     updateIf(forEpoch) { it.copy(streaming = streamingOf(listOf(track), listOf(file))) }
                     if (wasPlaying) {
-                        val resumed = withTimeoutOrNull(timing.handOverResumeWaitMs) { player.isPlaying.first { it } } != null
+                        val resumed = withTimeoutOrNull(timing.swapResumeWaitMs) { player.isPlaying.first { it } } != null
                         AppLogger.d(TAG, "swapped \"${track.title}\" onto its file at ${positionMs} ms; audio ${if (resumed) "back" else "NOT back"} after ${(System.nanoTime() - swappedAt) / 1_000_000} ms")
+                        // Back: show playing while the player settles (it bounced for about 0.8 s after a swap on the phone).
+                        updateIf(forEpoch) { it.copy(holdingPlaying = if (resumed) true else null, loading = false) }
                     }
                     delay(timing.handOverSettleMs)
                 } finally {
                     session.update { it.copy(holdingPlaying = null) }
+                    updateIf(forEpoch) { it.copy(loading = false) }
                 }
             }
         }

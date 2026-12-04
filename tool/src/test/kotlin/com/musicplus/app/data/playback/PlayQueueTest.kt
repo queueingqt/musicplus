@@ -126,6 +126,21 @@ class PlayQueueTest {
         assertEquals(2, queue.snapshot().currentIndex)
     }
 
+    /** The swap is silent for about a second; the screen says so (the loading icon) instead of showing "playing" through it. */
+    @Test
+    fun theSwapOntoTheFileShowsLoadingWhileItIsSilentAndPlayingAgainAfter() = run {
+        sources.streamStart = true
+        sources.queueLatencyMs = 40
+        val seen = mutableListOf<PlaybackState>()
+        scope.launch { queue.state.collect { seen += it } }
+        queue.play(tracks(5), 2)
+        player.playFor(5_000)
+        settled(5)
+        val afterStart = seen.dropWhile { !it.isPlaying }
+        assertTrue(afterStart.any { it.isLoading && !it.isPlaying }, "loading was shown while the swap was silent")
+        assertTrue(afterStart.dropWhile { !it.isLoading }.any { it.isPlaying && !it.isLoading }, "and playing came back")
+    }
+
     @Test
     fun aSongAboutToEndIsHandedOverBySwapInsteadOfFilledAround() = run {
         sources.queueLatencyMs = 40
