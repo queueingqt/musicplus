@@ -57,7 +57,9 @@ interface AlbumDao {
     @Query("SELECT * FROM albums WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) ORDER BY name COLLATE NOCASE")
     fun observeAll(serverIds: List<String>): Flow<List<AlbumEntity>>
 
-    @Query("SELECT * FROM albums WHERE artistId = :artistId ORDER BY year IS NULL, year")
+    // Year, then name, then id: the last two make the order the same every time. Without them, albums of the same year (and every album with no
+    // year) came back in whatever order the rows were stored, and a refresh rewrites rows, so the artist page reshuffled a few seconds after it opened.
+    @Query("SELECT * FROM albums WHERE artistId = :artistId ORDER BY year IS NULL, year, name COLLATE NOCASE, id")
     fun observeByArtist(artistId: String): Flow<List<AlbumEntity>>
 
     @Query("SELECT * FROM albums WHERE id = :id")
@@ -104,7 +106,8 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) ORDER BY title COLLATE NOCASE")
     fun observeAll(serverIds: List<String>): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY trackNumber IS NULL, trackNumber")
+    // Track numbers repeat on a multi-disc album (disc 1 track 1, disc 2 track 1) and are missing on some songs; the title and id keep ties in one order.
+    @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY trackNumber IS NULL, trackNumber, title COLLATE NOCASE, id")
     fun observeByAlbum(albumId: String): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE id = :id")
