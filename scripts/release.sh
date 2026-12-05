@@ -9,9 +9,8 @@
 #   3. Commits that bump.
 #   4. Pulls the release keystore password from macOS Keychain (never
 #      hardcoded — see build.gradle.kts's signingConfigs block).
-#   5. Syncs this repo's source and tool/lighttool.toml into a light-sdk checkout
-#      and builds a signed release APK via ./gradlew :tool:assembleRelease
-#      (see SETUP.md for why this repo can't build standalone). The APK's own
+#   5. Builds a signed release APK in this repo (a full light-sdk tree) via
+#      ./gradlew -DlightSdk.toolOnly=true :tool:assembleRelease. The APK's own
 #      manifest is then read back, and the release stops here if it doesn't
 #      carry the version just bumped to.
 #   6. Tags the bump commit vX.Y.Z and pushes the commit + tag.
@@ -22,9 +21,8 @@
 #      gives a permanent download link that never needs updating by hand:
 #      github.com/<repo>/releases/download/latest/musicplus-latest.apk
 #
-# Requires LIGHT_SDK_PATH to point at a real light-sdk checkout (JDK 21 is
-# used for the build regardless of the active `java` on PATH, matching the
-# JDK 26/AndroidJdkImage incompatibility hit during development).
+# JDK 21 is used for the build regardless of the active `java` on PATH, matching the
+# JDK 26/AndroidJdkImage incompatibility hit during development.
 
 set -euo pipefail
 
@@ -35,7 +33,6 @@ if ! [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIGHT_SDK_PATH="${LIGHT_SDK_PATH:-$HOME/github/light-sdk}"
 cd "$REPO_ROOT"
 
 if [[ -n "$(git status --short)" ]]; then
@@ -70,31 +67,14 @@ export MUSICPLUS_RELEASE_KEYSTORE_PATH="$HOME/.android/keystores/musicplus-relea
 export MUSICPLUS_RELEASE_KEYSTORE_PASSWORD
 MUSICPLUS_RELEASE_KEYSTORE_PASSWORD="$(security find-generic-password -a musicplus-release -s musicplus-release-keystore-password -w)"
 
-# The sync below dirties the light-sdk checkout (our files appear as untracked, its sample
-# files as deleted). Put it back to Light's version when this script ends, however it ends.
-# Not -x: build/ is ignored and holds the APKs still to be uploaded below.
-restore_sdk_checkout() {
-  git -C "$LIGHT_SDK_PATH" checkout -q -- tool
-  git -C "$LIGHT_SDK_PATH" clean -fdq tool
-}
-trap restore_sdk_checkout EXIT
-
-echo "Syncing source and manifest into $LIGHT_SDK_PATH/tool..."
-rsync -a --delete "$REPO_ROOT/tool/src/" "$LIGHT_SDK_PATH/tool/src/"
-# The light-sdk build plugin takes the manifest (id, version, permissions,
-# capabilities) from the checkout's own tool/lighttool.toml, not from this
-# repo's. That copy was made once, at setup, and never refreshed, so every
-# release APK up to v0.5.1 carried versionCode 1 / "0.1.0" whatever this
-# repo's toml said.
-cp "$REPO_ROOT/tool/lighttool.toml" "$LIGHT_SDK_PATH/tool/lighttool.toml"
-# The Ktor/lifecycle dependencies live here; the checkout's stock one doesn't have them.
-cp "$REPO_ROOT/tool/build.gradle.kts" "$LIGHT_SDK_PATH/tool/build.gradle.kts"
-
+# This repo is a full light-sdk tree (since 05037d5), so the release is built right here, against the
+# SDK vendored in it: the same build Light's builder runs. (It used to be synced into a separate
+# light-sdk checkout, which fell behind the vendored SDK and would have built the wrong one.)
 echo "Building signed release APK..."
 JAVA_HOME="$(/usr/libexec/java_home -v 21)" \
-  "$LIGHT_SDK_PATH/gradlew" -p "$LIGHT_SDK_PATH" :tool:assembleRelease
+  "$REPO_ROOT/gradlew" -p "$REPO_ROOT" -DlightSdk.toolOnly=true :tool:assembleRelease
 
-BUILT_APK_PATH="$LIGHT_SDK_PATH/tool/build/outputs/apk/release/tool-release.apk"
+BUILT_APK_PATH="$REPO_ROOT/tool/build/outputs/apk/release/tool-release.apk"
 if [[ ! -f "$BUILT_APK_PATH" ]]; then
   echo "Expected APK not found at $BUILT_APK_PATH" >&2
   exit 1
