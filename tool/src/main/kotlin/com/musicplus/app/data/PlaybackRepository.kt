@@ -5,6 +5,7 @@ import com.musicplus.app.PlaybackState
 import com.musicplus.app.RepeatMode
 import com.musicplus.app.Track
 import com.musicplus.app.data.playback.AlbumArtHint
+import com.musicplus.app.data.playback.EndlessPlayer
 import com.musicplus.app.data.playback.PlayReportSink
 import com.musicplus.app.data.playback.LightQueuePlayer
 import com.musicplus.app.data.playback.ListenReporting
@@ -118,6 +119,15 @@ class PlaybackRepository(
             }
         }
     }
+
+    // Endless play: tops the queue up from the library as it runs low. When to, which songs and how to add them are EndlessPlayer's.
+    private val endlessPlayer = EndlessPlayer(
+        scope = scope,
+        source = { libraryRepository.endlessCandidates(it) },
+        playable = { TrackAvailability.isPlayable(it) },
+        snapshot = { playQueue.snapshot() },
+        addToQueue = { playQueue.addToQueue(it) },
+    ).also { it.start(state) }
 
     /** The sleep timer's only effect: pause, and only if actually playing, so a timer firing after a manual pause stays paused. */
     private fun pauseForSleepTimer() {

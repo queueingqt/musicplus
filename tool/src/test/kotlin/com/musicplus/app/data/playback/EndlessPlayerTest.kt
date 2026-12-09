@@ -1,0 +1,137 @@
+package com.musicplus.app.data.playback
+
+import com.musicplus.app.PlaybackState
+import com.musicplus.app.Track
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Endless play wired to a fake state, a fake source and a fake queue: when it asks, what it adds, and when it stays quiet. */
+class EndlessPlayerTest {
+    private fun track(id: String, artist: String? = null) = Track(
+        id = id, title = id, albumId = null, albumName = null, artistId = null, artistName = artist, trackNumber = null,
+        durationSec = 100, coverArtId = null, isFavorite = false, downloadStatus = null, localFilePath = null,
+    )
+
+    private class Rig(val scope: CoroutineScope, queueSize: Int, index: Int, endless: Boolean = true, playing: Boolean = true) {
+        val state = MutableStateFlow(
+            PlaybackState(queue = (0 until queueSize).map { Track("s:q$it", "q$it", null, null, null, null, null, 100, null, false, null, null) }, currentIndex = index, endlessPlay = endless, isPlaying = playing),
+        )
+        var now = 0L
+        var asked = 0
+        val added = mutableListOf<List<Track>>()
+        var candidates: suspend (List<Track>) -> List<Candidate> = { emptyList() }
+        val player = EndlessPlayer(
+            scope = scope,
+            source = { asked++; candidates(it) },
+            playable = { true },
+            snapshot = { state.value },
+            addToQueue = { tracks ->
+                added += tracks
+                state.value = state.value.copy(queue = state.value.queue + tracks)
+            },
+            clockMs = { now },
+            random = Random(1),
+        ).also { it.start(state) }
+
+        suspend fun settle() = delay(80)
+    }
+
+    private fun rig(queueSize: Int, index: Int, endless: Boolean = true, playing: Boolean = true, body: suspend Rig.() -> Unit) = runBlocking<Unit> {
+        val rig = Rig(CoroutineScope(coroutineContext + SupervisorJob()), queueSize, index, endless, playing)
+        try {
+            rig.body()
+        } finally {
+            rig.scope.cancel()
+        }
+    }
+
+    private fun cands(vararg ids: String) = ids.map { Candidate(track("s:$it", artist = it), SuggestionTier.LOCAL) }
+
+    @Test
+    fun addsAFullBatchWhenTheQueueRunsLow() = rig(queueSize = 4, index = 3) {
+        candidates = { cands("a", "b", "c", "d", "e", "f", "g") }
+        settle()
+        assertEquals(1, asked)
+        assertEquals(EndlessPlay.BATCH, added.single().size)
+        assertEquals(4 + EndlessPlay.BATCH, state.value.queue.size)
+    }
+
+    @Test
+    fun staysQuietWhileEnoughIsAheadOffOrNotPlaying() {
+        rig(queueSize = 10, index = 0) { settle(); assertEquals(0, asked, "plenty ahead") }
+        rig(queueSize = 4, index = 3, endless = false) { settle(); assertEquals(0, asked, "off") }
+        rig(queueSize = 4, index = 3, playing = false) { settle(); assertEquals(0, asked, "not playing") }
+    }
+
+    @Test
+    fun turningItOnTopsUpAtOnceAndOffStops() = rig(queueSize = 4, index = 3, endless = false) {
+        candidates = { cands("a", "b", "c", "d", "e") }
+        settle()
+        assertEquals(0, asked)
+        state.value = state.value.copy(endlessPlay = true)
+        settle()
+        assertEquals(1, asked)
+        assertEquals(1, added.size)
+    }
+
+    @Test
+    fun aSourceThatFindsNothingIsAskedOnlyOnceUntilTheBackoffPasses() = rig(queueSize = 4, index = 3) {
+        candidates = { emptyList() }
+        settle()
+        assertEquals(1, asked)
+        state.value = state.value.copy(positionMs = 1) // another state: still low, but it just missed
+        settle()
+        assertEquals(1, asked, "it waits")
+        now = EndlessPlayGate.FIRST_BACKOFF_MS
+        state.value = state.value.copy(positionMs = 2)
+        settle()
+        assertEquals(2, asked, "and tries again once the wait is over")
+    }
+
+    @Test
+    fun aSourceThatThrowsIsAMissNotACrash() = rig(queueSize = 4, index = 3) {
+        candidates = { error("server down") }
+        settle()
+        assertEquals(1, asked)
+        assertTrue(added.isEmpty())
+        state.value = state.value.copy(positionMs = 1)
+        settle()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun songsChosenForAQueueThatHasSinceBeenReplacedAreDropped() = rig(queueSize = 4, index = 3) {
+        val release = CompletableDeferred<Unit>()
+        candidates = { release.await(); cands("a", "b", "c", "d", "e") }
+        settle()
+        // The person plays something else while the source is still thinking.
+        state.value = state.value.copy(queue = listOf(track("s:other")), currentIndex = 0)
+        release.complete(Unit)
+        settle()
+        assertTrue(added.isEmpty(), "what was chosen was for the old queue")
+    }
+
+    @Test
+    fun whatItAddedIsNotSuggestedAgainAfterItLeavesTheQueue() = rig(queueSize = 4, index = 3) {
+        candidates = { cands("a", "b", "c", "d", "e", "f") }
+        settle()
+        val first = added.single().map { it.id }.toSet()
+        // The queue is cleared down to one song and a later top-up is due.
+        state.value = state.value.copy(queue = listOf(track("s:z")), currentIndex = 0)
+        now = EndlessPlayGate.MIN_SPACING_MS
+        state.value = state.value.copy(positionMs = 5)
+        settle()
+        withTimeout(2_000) { while (added.size < 2) delay(5) }
+        assertTrue(added[1].none { it.id in first }, "second batch ${added[1].map { it.id }} repeats $first")
+    }
+}

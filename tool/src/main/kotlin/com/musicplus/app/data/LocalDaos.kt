@@ -65,6 +65,10 @@ interface AlbumDao {
     @Query("SELECT * FROM albums WHERE id = :id")
     suspend fun getById(id: String): AlbumEntity?
 
+    /** The genres the library holds for these albums, for endless play's idea of what is being played. */
+    @Query("SELECT DISTINCT genre FROM albums WHERE id IN (:ids) AND genre IS NOT NULL AND genre != ''")
+    suspend fun genresOf(ids: List<String>): List<String>
+
     @Query("SELECT * FROM albums WHERE starred = 1 AND ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) ORDER BY name COLLATE NOCASE")
     fun observeFavorites(serverIds: List<String>): Flow<List<AlbumEntity>>
 
@@ -112,6 +116,23 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun getById(id: String): TrackEntity?
+
+    // The four below feed endless play's local suggestions (LibraryRepository.endlessCandidates): a random sample of one server's songs,
+    // narrowed by what is being played. RANDOM() so a repeated top-up does not return the same rows.
+    @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId AND artistName COLLATE NOCASE IN (:artistNames) ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomByArtists(serverId: String, artistNames: List<String>, limit: Int): List<TrackEntity>
+
+    @Query(
+        "SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId " +
+            "AND albumId IN (SELECT id FROM albums WHERE genre = :genre COLLATE NOCASE) ORDER BY RANDOM() LIMIT :limit",
+    )
+    suspend fun randomByGenre(serverId: String, genre: String, limit: Int): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId AND starred = 1 ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomStarred(serverId: String, limit: Int): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomSongs(serverId: String, limit: Int): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<TrackEntity>

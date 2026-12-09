@@ -7,6 +7,9 @@ import com.musicplus.app.Artist
 import com.musicplus.app.Track
 import com.musicplus.app.WriteOutcome
 import com.musicplus.app.data.ServerLabels.labelledBy
+import com.musicplus.app.data.playback.Candidate
+import com.musicplus.app.data.playback.SuggestionTier
+import com.musicplus.app.data.playback.Suggestions
 import com.thelightphone.sdk.LightConnectivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -106,6 +109,26 @@ class LibraryRepository(
     suspend fun getTracksByIds(ids: List<String>): List<Track> {
         val byId = downloadRepository.byId()
         return trackDao.getByIds(ids).map { it.toTrack(byId[it.id]) }
+    }
+
+    /**
+     * Songs endless play could add after [queue], from the library already on the phone (so it works offline and on any server): by
+     * the artists of the last few songs, by their genres, favorites, and a random sample. Only the last song's server, so ids never
+     * cross servers. Ranking and filtering are [Suggestions]'s business, not this one's.
+     */
+    suspend fun endlessCandidates(queue: List<Track>): List<Candidate> {
+        val seeds = queue.takeLast(Suggestions.TASTE_WINDOW)
+        val serverId = seeds.lastOrNull()?.id?.let(ServerScope::serverOf) ?: return emptyList()
+        val downloads = downloadRepository.byId()
+        fun List<TrackEntity>.asCandidates(taste: Boolean = false) = map { Candidate(it.toTrack(downloads[it.id]), SuggestionTier.LOCAL, taste) }
+        val artists = seeds.mapNotNull { it.artistName }.distinct()
+        val genres = albumDao.genresOf(seeds.mapNotNull { it.albumId }.distinct()).take(3)
+        return buildList {
+            if (artists.isNotEmpty()) addAll(trackDao.randomByArtists(serverId, artists, 30).asCandidates())
+            for (genre in genres) addAll(trackDao.randomByGenre(serverId, genre, 30).asCandidates(taste = true))
+            addAll(trackDao.randomStarred(serverId, 20).asCandidates())
+            addAll(trackDao.randomSongs(serverId, 40).asCandidates())
+        }
     }
 
     /** See [ServerRefresh.run]: shared by every `refresh*` function below, each just names itself (for the failure log) and does its own fetch-then-upsert as [action]. */

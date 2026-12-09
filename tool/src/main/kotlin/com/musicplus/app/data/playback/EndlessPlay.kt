@@ -17,9 +17,10 @@ object EndlessPlay {
     /** How many songs one top-up adds: enough to be ahead of the player, few enough to stay editable and not flood the fetch scheduler. */
     const val BATCH = 5
 
-    /** How many songs to ask for now: [BATCH], or 0 when endless play is off, nothing is queued, or enough is still ahead. */
+    /** How many songs to ask for now: [BATCH], or 0 when endless play is off, nothing is playing, or enough is still ahead. */
     fun wanted(s: PlaybackState, playable: (Track) -> Boolean): Int {
-        if (!s.endlessPlay || s.queue.isEmpty() || s.currentIndex !in s.queue.indices) return 0
+        // Only while playing: a restored queue that has not been started, or one that is paused, is not the person's to grow behind their back.
+        if (!s.endlessPlay || !s.isPlaying || s.queue.isEmpty() || s.currentIndex !in s.queue.indices) return 0
         val ahead = (s.currentIndex + 1 until s.queue.size).count { playable(s.queue[it]) }
         return if (ahead < TOP_UP_WHEN_FEWER_THAN) BATCH else 0
     }
@@ -46,7 +47,8 @@ class EndlessPlayGate {
         inFlight = false
         if (added > 0) {
             backoffMs = 0L
-            retryAtMs = 0L
+            // Not at once: if the songs just added fail to be taken by the queue, this keeps the failure from becoming a loop.
+            retryAtMs = nowMs + MIN_SPACING_MS
         } else {
             backoffMs = if (backoffMs == 0L) FIRST_BACKOFF_MS else (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             retryAtMs = nowMs + backoffMs
@@ -66,6 +68,7 @@ class EndlessPlayGate {
     }
 
     companion object {
+        const val MIN_SPACING_MS = 5_000L
         const val FIRST_BACKOFF_MS = 30_000L
         const val MAX_BACKOFF_MS = 5 * 60_000L
     }
@@ -78,16 +81,16 @@ enum class SuggestionTier(val weight: Double) {
     LOCAL(1.0),
 }
 
-/** A song that could be queued, and how it was found. [genre] is only what the library knows of it, if anything. */
-data class Candidate(val track: Track, val tier: SuggestionTier, val genre: String? = null)
+/** A song that could be queued, and how it was found. [matchesTaste] is the source saying it is of a kind (a genre) the person has been playing lately; the ranker sees artists for itself. */
+data class Candidate(val track: Track, val tier: SuggestionTier, val matchesTaste: Boolean = false)
 
 /**
  * Chooses which of the [Candidate]s to queue. Pure and deterministic given [random], so a test can fix the jitter.
  *
  * Rules, in the order they decide:
  *  - never a song already queued or heard lately ([recentIds]), and never one that cannot be played now;
- *  - a better [SuggestionTier] ranks higher; a favorite a little higher; a song by an artist or in a genre of the last few played a
- *    little higher still (the local tier has nothing else to go on);
+ *  - a better [SuggestionTier] ranks higher; a favorite a little higher; a song by an artist of the last few played, or one the source says
+ *    matches what is being played ([Candidate.matchesTaste]), a little higher still (the local tier has nothing else to go on);
  *  - a random jitter smaller than either bonus, so it breaks ties between like songs without outvoting a favorite or a taste match;
  *  - no more than [MAX_SAME_ARTIST_IN_A_ROW] songs by one artist in a row, counting the end of the queue the new songs follow.
  */
@@ -106,8 +109,6 @@ object Suggestions {
         recentIds: Set<String>,
         count: Int,
         playable: (Track) -> Boolean,
-        /** The genres of what was played lately, lower case, if the caller knows them. */
-        tasteGenres: Set<String> = emptySet(),
         random: Random = Random.Default,
     ): List<Track> {
         if (count <= 0) return emptyList()
@@ -125,7 +126,7 @@ object Suggestions {
         val scored = best.values.map { c ->
             var score = c.tier.weight + random.nextDouble() * JITTER
             if (c.track.isFavorite) score += FAVORITE_BONUS
-            if (artistKey(c.track) in tasteArtists || (c.genre?.lowercase() in tasteGenres)) score += TASTE_BONUS
+            if (c.matchesTaste || artistKey(c.track) in tasteArtists) score += TASTE_BONUS
             c to score
         }.sortedByDescending { it.second }.map { it.first }.toMutableList()
 

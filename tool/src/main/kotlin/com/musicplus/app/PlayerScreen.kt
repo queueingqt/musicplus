@@ -195,6 +195,8 @@ class PlayerScreenViewModel(
 
     fun toggleShuffle() = playback.setShuffle(!state.value.shuffle)
 
+    fun toggleEndlessPlay() = playback.setEndlessPlay(!state.value.endlessPlay)
+
     fun cycleRepeatMode() {
         val next = when (state.value.repeatMode) {
             RepeatMode.OFF -> RepeatMode.REPEAT_QUEUE
@@ -444,6 +446,15 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                             RepeatMode.REPEAT_TRACK -> "Repeat track"
                         },
                         onClick = { viewModel.cycleRepeatMode() },
+                        modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
+                    )
+                    // Endless play: the queue keeps growing with suggested songs. No infinity glyph in LightIcons, so the plus
+                    // ("keeps adding") in the same pill the other two toggles use. Turning it on turns repeat off, and the reverse.
+                    ToggleableIcon(
+                        icon = LightIcons.ADD,
+                        active = state.endlessPlay,
+                        contentDescription = if (state.endlessPlay) "Endless play on" else "Endless play off",
+                        onClick = { viewModel.toggleEndlessPlay() },
                         modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
                     )
                     LightIcon(

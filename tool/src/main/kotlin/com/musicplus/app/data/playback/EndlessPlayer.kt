@@ -1,0 +1,91 @@
+package com.musicplus.app.data.playback
+
+import com.musicplus.app.PlaybackState
+import com.musicplus.app.Track
+import com.musicplus.app.data.AppLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlin.random.Random
+
+/** Where endless play's candidates come from: given the queue as it is, songs that could follow it. */
+fun interface SuggestionSource {
+    suspend fun candidates(queue: List<Track>): List<Candidate>
+}
+
+/**
+ * Endless play, wired: watches the playback state, and when [EndlessPlay] says the queue is running low asks the [source] for
+ * candidates, has [Suggestions] choose, and adds them with [addToQueue] (the ordinary "add to queue", so the player, the saved queue
+ * and the fetch order all behave as for a song the person added). Never touches the player.
+ *
+ * The queue can change under a request (the person plays an album); then what was chosen was for the old queue and is dropped, and
+ * the request is cancelled without counting as a miss. A request that fails or finds nothing is a miss, and [EndlessPlayGate] makes
+ * the next one wait.
+ */
+class EndlessPlayer(
+    private val scope: CoroutineScope,
+    private val source: SuggestionSource,
+    private val playable: (Track) -> Boolean,
+    /** The state as it is now, to see whether what was chosen still fits. */
+    private val snapshot: () -> PlaybackState,
+    private val addToQueue: suspend (List<Track>) -> Unit,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val random: Random = Random.Default,
+    private val gate: EndlessPlayGate = EndlessPlayGate(),
+) {
+    /** What was added lately, so it is not suggested again at once even after it has left the queue. Newest last. */
+    private val recent = ArrayDeque<String>()
+    private var wasOn = false
+
+    fun start(state: Flow<PlaybackState>): Job = scope.launch { state.collect { onState(it) } }
+
+    private fun onState(s: PlaybackState) {
+        if (s.endlessPlay != wasOn) {
+            wasOn = s.endlessPlay
+            gate.reset() // switched on (or off): a miss from before is no reason to wait
+        }
+        val wanted = EndlessPlay.wanted(s, playable)
+        if (wanted == 0 || !gate.tryStart(clockMs())) return
+        scope.launch { request(s, wanted) }
+    }
+
+    private suspend fun request(s: PlaybackState, wanted: Int) {
+        val basedOn = s.queue.lastOrNull()?.id
+        var added = 0
+        try {
+            val candidates = source.candidates(s.queue)
+            val picks = Suggestions.pick(candidates, s.queue, recent.toSet(), wanted, playable, random)
+            val now = snapshot()
+            if (!now.endlessPlay || now.queue.lastOrNull()?.id != basedOn) {
+                gate.cancel() // the queue is not the one these were chosen for
+                return
+            }
+            if (picks.isNotEmpty()) {
+                addToQueue(picks)
+                added = picks.size
+                picks.forEach { remember(it.id) }
+                AppLogger.d(TAG, "endless play added ${picks.size}: ${picks.joinToString { it.title }}")
+            } else {
+                AppLogger.d(TAG, "endless play found nothing to add (${candidates.size} candidate(s))")
+            }
+        } catch (e: CancellationException) {
+            gate.cancel()
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "endless play could not choose songs", e)
+        }
+        gate.finished(added, clockMs())
+    }
+
+    private fun remember(id: String) {
+        recent.addLast(id)
+        while (recent.size > REMEMBERED) recent.removeFirst()
+    }
+
+    private companion object {
+        const val TAG = "EndlessPlayer"
+        const val REMEMBERED = 100
+    }
+}

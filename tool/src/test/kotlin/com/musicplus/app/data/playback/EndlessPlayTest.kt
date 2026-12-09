@@ -21,8 +21,8 @@ class EndlessPlayTest {
         durationSec = 100, coverArtId = null, isFavorite = favorite, downloadStatus = null, localFilePath = null,
     )
 
-    private fun state(size: Int, index: Int, endless: Boolean = true) =
-        PlaybackState(queue = (0 until size).map { track("q$it") }, currentIndex = index, endlessPlay = endless)
+    private fun state(size: Int, index: Int, endless: Boolean = true, playing: Boolean = true) =
+        PlaybackState(queue = (0 until size).map { track("q$it") }, currentIndex = index, endlessPlay = endless, isPlaying = playing)
 
     private val all: (Track) -> Boolean = { true }
 
@@ -31,6 +31,11 @@ class EndlessPlayTest {
     @Test
     fun nothingIsAddedWhileEndlessPlayIsOff() {
         assertEquals(0, EndlessPlay.wanted(state(3, 2, endless = false), all))
+    }
+
+    @Test
+    fun nothingIsAddedWhileNothingIsPlaying() {
+        assertEquals(0, EndlessPlay.wanted(state(3, 2, playing = false), all), "a restored or paused queue is left alone")
     }
 
     @Test
@@ -61,7 +66,8 @@ class EndlessPlayTest {
         assertTrue(gate.tryStart(0))
         assertFalse(gate.tryStart(1), "one is still running")
         gate.finished(added = 5, nowMs = 2)
-        assertTrue(gate.tryStart(3))
+        assertFalse(gate.tryStart(3), "a short spacing after a success")
+        assertTrue(gate.tryStart(2 + EndlessPlayGate.MIN_SPACING_MS))
     }
 
     @Test
@@ -95,12 +101,13 @@ class EndlessPlayTest {
         assertFalse(gate.tryStart(1_000))
         assertTrue(gate.tryStart(EndlessPlayGate.FIRST_BACKOFF_MS))
         gate.finished(3, EndlessPlayGate.FIRST_BACKOFF_MS)
-        assertTrue(gate.tryStart(EndlessPlayGate.FIRST_BACKOFF_MS + 1), "no wait after a success")
+        assertFalse(gate.tryStart(EndlessPlayGate.FIRST_BACKOFF_MS + 1), "only a short spacing after a success")
+        assertTrue(gate.tryStart(EndlessPlayGate.FIRST_BACKOFF_MS + EndlessPlayGate.MIN_SPACING_MS))
     }
 
     // ---- which songs ----
 
-    private fun cand(t: Track, tier: SuggestionTier = SuggestionTier.LOCAL, genre: String? = null) = Candidate(t, tier, genre)
+    private fun cand(t: Track, tier: SuggestionTier = SuggestionTier.LOCAL, taste: Boolean = false) = Candidate(t, tier, taste)
 
     private fun pick(
         candidates: List<Candidate>,
@@ -108,8 +115,7 @@ class EndlessPlayTest {
         recent: Set<String> = emptySet(),
         count: Int = 5,
         playable: (Track) -> Boolean = all,
-        genres: Set<String> = emptySet(),
-    ) = Suggestions.pick(candidates, queue, recent, count, playable, genres, Random(1)).map { it.id }
+    ) = Suggestions.pick(candidates, queue, recent, count, playable, Random(1)).map { it.id }
 
     @Test
     fun neverASongAlreadyQueuedOrHeardLately() {
@@ -149,8 +155,8 @@ class EndlessPlayTest {
             cand(track("loved", artist = "Liked", favorite = true)),
         )
         assertEquals("loved", pick(candidates, queue, count = 1).single())
-        val byGenre = listOf(cand(track("plain", artist = "A")), cand(track("g", artist = "B"), genre = "Jazz"), cand(track("g2", artist = "C"), genre = "Jazz"))
-        assertEquals(setOf("g", "g2"), pick(byGenre, count = 2, genres = setOf("jazz")).toSet())
+        val byGenre = listOf(cand(track("plain", artist = "A")), cand(track("g", artist = "B"), taste = true), cand(track("g2", artist = "C"), taste = true))
+        assertEquals(setOf("g", "g2"), pick(byGenre, count = 2).toSet())
     }
 
     @Test
