@@ -94,11 +94,11 @@ class ServerLifecycle(
         val baseUrl = draft.baseUrl.trimEnd('/')
         val reattach = if (existingId == null) registry.findRemoved(baseUrl, draft.username) else null
         val id = existingId ?: reattach?.id ?: newId()
-        val auth = when (val result = login.forSaving(draft.copy(baseUrl = baseUrl))) {
-            is LoginResult.Accepted -> result.auth
+        val accepted = when (val result = login.forSaving(draft.copy(baseUrl = baseUrl))) {
+            is LoginResult.Accepted -> result
             else -> return SaveOutcome.Refused(result)
         }
-        registry.addOrUpdate(draft.toProfile(id, auth))
+        registry.addOrUpdate(draft.toProfile(id, accepted.auth, accepted.plex))
         if (existingId != null) holders.forEach { it.edited(id) }
         announce(registry.saved())
         return SaveOutcome.Saved

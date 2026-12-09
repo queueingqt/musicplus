@@ -50,6 +50,12 @@ data class ServerProfile(
     val kind: ServerKind = ServerKind.SUBSONIC,
     val jellyfinAccessToken: String? = null,
     val jellyfinUserId: String? = null,
+    /** Plex: the one token every call presents (the account's, or the server's own when it is shared), and who it was issued to. Null for the other kinds. */
+    val plexToken: String? = null,
+    val plexClientId: String? = null,
+    val plexMachineId: String? = null,
+    /** The other addresses the server advertised, tried when [baseUrl] stops answering. */
+    val plexAddresses: List<String> = emptyList(),
 ) {
     fun toServerConfig() = ServerConfig(baseUrl = baseUrl, username = username, password = password)
 }

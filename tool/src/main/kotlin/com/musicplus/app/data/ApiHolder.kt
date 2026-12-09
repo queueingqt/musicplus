@@ -102,4 +102,9 @@ private fun defaultAdapter(profile: ServerProfile, onReachable: (Boolean) -> Uni
             val userId = requireNotNull(profile.jellyfinUserId) { "Jellyfin profile ${profile.id} has no user id" }
             JellyfinApi(profile.id, JellyfinClient(JellyfinConfig(profile.baseUrl, token, userId), onReachable))
         }
+        ServerKind.PLEX -> {
+            val token = requireNotNull(profile.plexToken) { "Plex profile ${profile.id} has no token" }
+            val clientId = requireNotNull(profile.plexClientId) { "Plex profile ${profile.id} has no client id" }
+            PlexApi(profile.id, PlexClient(PlexConfig(profile.baseUrl, token, clientId, profile.plexMachineId.orEmpty(), profile.plexAddresses), onReachable))
+        }
     }

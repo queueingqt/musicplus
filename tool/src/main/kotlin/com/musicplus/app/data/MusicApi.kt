@@ -7,6 +7,7 @@ import java.io.File
 enum class ServerKind {
     SUBSONIC,
     JELLYFIN,
+    PLEX,
 }
 
 /** What a probe found out. UNKNOWN means it could not tell (the server was unreachable, or answered oddly), so nothing is concluded. */

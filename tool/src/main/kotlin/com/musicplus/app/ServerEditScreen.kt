@@ -1,6 +1,6 @@
 package com.musicplus.app
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -20,6 +20,7 @@ import com.musicplus.app.data.ServerKind
 import com.musicplus.app.data.ServerLifecycle
 import com.musicplus.app.data.ServerLogin
 import com.musicplus.app.data.ServerProfile
+import com.musicplus.app.data.normalizePlexAddress
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -70,6 +71,15 @@ class ServerEditScreenViewModel(
     private val _password = MutableStateFlow("")
     val password: StateFlow<String> = _password.asStateFlow()
 
+    private val _plexToken = MutableStateFlow("")
+    val plexToken: StateFlow<String> = _plexToken.asStateFlow()
+
+    // What a link (or an earlier save) learned about a Plex server: kept to be saved with it, and dropped when the address or token is
+    // typed over, since it would then describe a server this is no longer pointing at.
+    private var plexMachineId = ""
+    private var plexClientId = ""
+    private var plexAddresses: List<String> = emptyList()
+
     private val _kind = MutableStateFlow(ServerKind.SUBSONIC)
     val kind: StateFlow<ServerKind> = _kind.asStateFlow()
 
@@ -92,20 +102,53 @@ class ServerEditScreenViewModel(
             _baseUrl.value = existing.baseUrl
             _username.value = existing.username
             _password.value = existing.password
+            _plexToken.value = existing.plexToken.orEmpty()
+            plexMachineId = existing.plexMachineId.orEmpty()
+            plexClientId = existing.plexClientId.orEmpty()
+            plexAddresses = existing.plexAddresses
             _kind.value = existing.kind
         }
     }
 
     fun onNameChange(value: String) { _name.value = value }
-    fun onBaseUrlChange(value: String) { _baseUrl.value = value }
+    fun onBaseUrlChange(value: String) {
+        _baseUrl.value = value
+        forgetPlexLink()
+    }
     fun onUsernameChange(value: String) { _username.value = value }
     fun onPasswordChange(value: String) { _password.value = value }
+    fun onPlexTokenChange(value: String) {
+        _plexToken.value = value
+        forgetPlexLink()
+    }
+
+    private fun forgetPlexLink() {
+        plexMachineId = ""
+        plexAddresses = emptyList()
+    }
+
+    /** A server picked through plex.tv: everything it settled replaces what is in the form. */
+    fun onPlexLinked(link: PlexLinkResult) {
+        if (_name.value.isBlank()) _name.value = link.name
+        _baseUrl.value = link.baseUrl
+        _plexToken.value = link.token
+        plexClientId = link.clientId
+        plexMachineId = link.machineId
+        plexAddresses = link.addresses
+        _testResult.value = null
+    }
     fun onKindChange(value: ServerKind) {
         _kind.value = value
         _testResult.value = null
     }
 
-    private fun draft() = ServerDraft(_kind.value, _name.value, _baseUrl.value, _username.value, _password.value)
+    private fun draft() = when (_kind.value) {
+        ServerKind.PLEX -> ServerDraft(
+            ServerKind.PLEX, _name.value, normalizePlexAddress(_baseUrl.value), "", "",
+            plexToken = _plexToken.value.trim(), plexMachineId = plexMachineId, plexClientId = plexClientId, plexAddresses = plexAddresses,
+        )
+        else -> ServerDraft(_kind.value, _name.value, _baseUrl.value, _username.value, _password.value)
+    }
 
     fun testConnection() {
         viewModelScope.launch {
@@ -170,6 +213,7 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
         val baseUrl by viewModel.baseUrl.collectAsState()
         val username by viewModel.username.collectAsState()
         val password by viewModel.password.collectAsState()
+        val plexToken by viewModel.plexToken.collectAsState()
         val kind by viewModel.kind.collectAsState()
         val testResult by viewModel.testResult.collectAsState()
         val saveMessage by viewModel.saveMessage.collectAsState()
@@ -191,13 +235,19 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
         ) {
             LightScrollView(modifier = Modifier.fillMaxWidth().padding(1f.gridUnitsAsDp())) {
                 if (viewModel.isNew) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 1f.gridUnitsAsDp())) {
+                    // A column: three side-by-side options do not fit the Light Phone's width ("Plex" wrapped into a strip).
+                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 1f.gridUnitsAsDp())) {
                         ServerKindOption("Subsonic", kind == ServerKind.SUBSONIC) { viewModel.onKindChange(ServerKind.SUBSONIC) }
                         ServerKindOption("Jellyfin", kind == ServerKind.JELLYFIN) { viewModel.onKindChange(ServerKind.JELLYFIN) }
+                        ServerKindOption("Plex", kind == ServerKind.PLEX) { viewModel.onKindChange(ServerKind.PLEX) }
                     }
                 } else {
                     LightText(
-                        text = if (kind == ServerKind.JELLYFIN) "Jellyfin server" else "Subsonic server",
+                        text = when (kind) {
+                            ServerKind.JELLYFIN -> "Jellyfin server"
+                            ServerKind.PLEX -> "Plex server"
+                            ServerKind.SUBSONIC -> "Subsonic server"
+                        },
                         variant = LightTextVariant.Fine,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 0.5f.gridUnitsAsDp()),
                     )
@@ -220,7 +270,11 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                 LightTextField(
                     label = "Server URL",
                     value = baseUrl,
-                    placeholder = if (kind == ServerKind.JELLYFIN) "http://jellyfin.example.com:8096" else "https://music.example.com",
+                    placeholder = when (kind) {
+                        ServerKind.JELLYFIN -> "http://jellyfin.example.com:8096"
+                        ServerKind.PLEX -> "http://192.168.1.10:32400"
+                        ServerKind.SUBSONIC -> "https://music.example.com"
+                    },
                     onClick = {
                         navigateTo({ a -> TextEditScreen(a, "Server URL", baseUrl) }) { result ->
                             viewModel.onBaseUrlChange(result)
@@ -228,28 +282,50 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                     },
                 )
 
-                LightTextField(
-                    label = "Username",
-                    value = username,
-                    placeholder = "Username",
-                    onClick = {
-                        navigateTo({ a -> TextEditScreen(a, "Username", username) }) { result ->
-                            viewModel.onUsernameChange(result)
-                        }
-                    },
-                )
+                if (kind == ServerKind.PLEX) {
+                    // Plex signs in by token: linked through plex.tv with a code (nothing typed here), or pasted for a server reached by address.
+                    LightText(
+                        text = "Link with plex.tv",
+                        variant = LightTextVariant.Copy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .lightClickable { navigateTo({ a -> PlexLinkScreen(a) }) { result -> viewModel.onPlexLinked(result) } }
+                            .padding(vertical = 1f.gridUnitsAsDp()),
+                    )
+                    LightTextField(
+                        label = "Token",
+                        value = if (plexToken.isBlank()) "" else "•".repeat(minOf(plexToken.length, 20)),
+                        placeholder = "X-Plex-Token",
+                        onClick = {
+                            editText(title = "Plex token", text = plexToken, password = true) { result ->
+                                if (result is LightTextEditResult.Submitted) viewModel.onPlexTokenChange(result.text)
+                            }
+                        },
+                    )
+                } else {
+                    LightTextField(
+                        label = "Username",
+                        value = username,
+                        placeholder = "Username",
+                        onClick = {
+                            navigateTo({ a -> TextEditScreen(a, "Username", username) }) { result ->
+                                viewModel.onUsernameChange(result)
+                            }
+                        },
+                    )
 
-                // The SDK's editText masks it natively (password = true: dots, single line, never capitalized).
-                LightTextField(
-                    label = "Password",
-                    value = if (password.isBlank()) "" else "•".repeat(password.length),
-                    placeholder = "Password",
-                    onClick = {
-                        editText(title = "Password", text = password, password = true) { result ->
-                            if (result is LightTextEditResult.Submitted) viewModel.onPasswordChange(result.text)
-                        }
-                    },
-                )
+                    // The SDK's editText masks it natively (password = true: dots, single line, never capitalized).
+                    LightTextField(
+                        label = "Password",
+                        value = if (password.isBlank()) "" else "•".repeat(password.length),
+                        placeholder = "Password",
+                        onClick = {
+                            editText(title = "Password", text = password, password = true) { result ->
+                                if (result is LightTextEditResult.Submitted) viewModel.onPasswordChange(result.text)
+                            }
+                        },
+                    )
+                }
 
                 LightText(
                     text = "Test connection" + (testResult?.let { " — $it" } ?: ""),
