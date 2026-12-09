@@ -242,7 +242,8 @@ class PlaybackRepository(
      * Home's "Endless play": turns it on, and when nothing is queued starts from a favorite (else any song) of the servers shown, so
      * the person does not have to pick a first song. [onStarted] runs once there is a song for Now Playing to show (it would dismiss
      * itself on an empty queue). With nothing to start from the person is told, and endless play is left as it was. A queue that is
-     * already there is left alone: clearing it never restarts music by itself, only this does, on purpose.
+     * already there is kept, and played if it is not playing (paused, or restored at launch with nothing loaded): whatever the state, the
+     * press leaves music playing. Only this does that after a clear; clearing never restarts music by itself.
      */
     fun startEndlessPlayAsync(onStarted: () -> Unit) {
         scope.launch {
@@ -257,6 +258,8 @@ class PlaybackRepository(
                 playQueue.playAsync(listOf(seed), 0)
             } else {
                 playQueue.setEndlessPlay(true)
+                // A queue that is there but not playing (paused, or just restored with nothing loaded) starts: the icon means "play endlessly".
+                if (!playQueue.snapshot().isPlaying) playQueue.togglePlayPause()
             }
             onStarted()
         }
