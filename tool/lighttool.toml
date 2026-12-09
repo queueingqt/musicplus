@@ -3,8 +3,8 @@
 [tool]
 id            = "com.musicplus.app"
 label         = "Music +"
-versionCode   = 14
-versionName   = "0.9.0"
+versionCode   = 15
+versionName   = "0.10.0"
 
 # INTERNET is for the Navidrome/Subsonic API. Do NOT list FOREGROUND_SERVICE or
 # FOREGROUND_SERVICE_MEDIA_PLAYBACK here — the "detached-audio" capability below
