@@ -8,6 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
+import com.thelightphone.sdk.ui.LightThemeTokens
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
@@ -80,6 +83,21 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
             topBar = {
                 LightTopBar(
                     center = LightTopBarCenter.Text("Music +"),
+                    // Endless play, on the left where every other screen has Back (this is the root, so it is free): turns it on and,
+                    // with nothing queued, starts from a favorite or a random song, then opens Now Playing. Our own glyph, as
+                    // LightBarButton.Icon takes a painter.
+                    leftButton = if (isConfigured) {
+                        LightBarButton.Icon(
+                            painterResource(R.drawable.ic_infinity_white).let { drawable ->
+                                val content = LightThemeTokens.colors.content
+                                remember(drawable, content) { TintedPainter(drawable, content) }
+                            },
+                            onClick = { playbackRepository(activity, lightContext).startEndlessPlayAsync { navigateTo(::PlayerScreen) } },
+                            contentDescription = "Endless play",
+                        )
+                    } else {
+                        null
+                    },
                     // The only search icon that opens the real, unscoped
                     // SearchScreen (server-side search3 across all categories)
                     // — every other list screen's search icon just filters that
@@ -109,11 +127,6 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     MenuRow("Songs") { navigateTo(::SongsListScreen) }
                     MenuRow("Playlists") { navigateTo(::PlaylistListScreen) }
                     MenuRow("Favorites") { navigateTo(::FavoritesScreen) }
-                    // Turns endless play on and, with nothing queued, starts from a favorite or a random song; opens Now Playing once
-                    // there is a song for it to show.
-                    MenuRow("Endless play") {
-                        playbackRepository(activity, lightContext).startEndlessPlayAsync { navigateTo(::PlayerScreen) }
-                    }
                     MenuRow("Settings") { navigateTo(::SettingsScreen) }
                 }
             }

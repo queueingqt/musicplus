@@ -56,7 +56,9 @@ object QueueEdits {
     fun move(queue: List<Track>, playing: Int, index: Int, delta: Int): QueueEdit? {
         val target = index + delta
         if (index !in queue.indices || target !in queue.indices) return null
-        if (index <= playing || target <= playing) return null
+        // Songs on either side of the playing one can be reordered among themselves, the played ones too; moving one across it (or the
+        // playing song itself) would be a skip, not an edit.
+        if (index == playing || target == playing || (index < playing) != (target < playing)) return null
         return QueueEdit.of(queue, queue.indices.toMutableList().also { it.add(target, it.removeAt(index)) })
     }
 

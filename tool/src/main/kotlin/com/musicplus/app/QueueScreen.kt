@@ -137,10 +137,10 @@ class QueueScreen(private val sealedActivity: SealedLightActivity) :
                         QueueScreenRow(
                             track = track,
                             isCurrent = isCurrent,
-                            // Reorder only makes sense for upcoming tracks (moveQueueItem rejects indices at or before current).
+                            // Played and upcoming songs each reorder among themselves; nothing moves across the playing song (QueueEdits.move).
                             // Remove also works on the playing song, or "Clear queue", which keeps it, would leave one that can never go.
-                            canMoveUp = !isCurrent && i > state.currentIndex + 1,
-                            canMoveDown = !isCurrent && i > state.currentIndex && i < state.queue.lastIndex,
+                            canMoveUp = !isCurrent && i > 0 && i - 1 != state.currentIndex,
+                            canMoveDown = !isCurrent && i + 1 <= state.queue.lastIndex && i + 1 != state.currentIndex,
                             canRemove = i >= state.currentIndex,
                             onMoveUp = { viewModel.moveQueueItemUp(i) },
                             onMoveDown = { viewModel.moveQueueItemDown(i) },

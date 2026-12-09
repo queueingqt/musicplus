@@ -766,7 +766,7 @@ class PlayQueue(
         QueueEdits.removeServer(session.value.queue, queueIndex(), serverId)?.let { apply(it) }
     }
 
-    /** Moves the upcoming song at [index] by [delta] slots. Both source and destination must be after the playing song, see [removeAt]. */
+    /** Moves the song at [index] by [delta] slots, within the played songs or within the upcoming ones: never across, or onto, the playing song (see [QueueEdits.move]). */
     fun move(index: Int, delta: Int) {
         QueueEdits.move(session.value.queue, queueIndex(), index, delta)?.let { apply(it) }
     }

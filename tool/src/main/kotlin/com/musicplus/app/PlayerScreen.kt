@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -72,7 +73,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** [inner] drawn in a single [tint], which is what [LightIcon] does to its drawable — used to draw an icon at a lower alpha. */
-private class TintedPainter(private val inner: Painter, private val tint: Color) : Painter() {
+internal class TintedPainter(private val inner: Painter, private val tint: Color) : Painter() {
     override val intrinsicSize: Size get() = inner.intrinsicSize
 
     override fun DrawScope.onDraw() {
@@ -418,17 +419,16 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                 // down relative to the others instead of sharing a center.
                 // Reported live.
                 Row(
-                    modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp()),
+                    modifier = Modifier.fillMaxWidth().padding(top = 0.5f.gridUnitsAsDp()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ToggleableIcon(
+                    IconSlot { ToggleableIcon(
                         icon = LightIcons.SHUFFLE,
                         active = state.shuffle,
                         contentDescription = if (state.shuffle) "Shuffle on" else "Shuffle off",
                         onClick = { viewModel.toggleShuffle() },
-                        modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
-                    )
-                    ToggleableIcon(
+                    ) }
+                    IconSlot { ToggleableIcon(
                         icon = LightIcons.LOOP,
                         active = state.repeatMode != RepeatMode.OFF,
                         // "1" badge distinguishes REPEAT_TRACK from REPEAT_QUEUE —
@@ -449,25 +449,22 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                             RepeatMode.REPEAT_TRACK -> "Repeat track"
                         },
                         onClick = { viewModel.cycleRepeatMode() },
-                        modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
-                    )
+                    ) }
                     // Endless play: the queue keeps growing with suggested songs. Our own infinity glyph (res/drawable), in the same pill
                     // the other two toggles use. Turning it on turns repeat off, and the reverse.
-                    ToggleableIcon(
+                    IconSlot { ToggleableIcon(
                         drawableResource = R.drawable.ic_infinity_white,
                         active = state.endlessPlay,
                         contentDescription = if (state.endlessPlay) "Endless play on" else "Endless play off",
                         onClick = { viewModel.toggleEndlessPlay() },
-                        modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
-                    )
-                    LightIcon(
+                    ) }
+                    IconSlot { LightIcon(
                         icon = if (track?.isFavorite == true) LightIcons.STAR else LightIcons.STAR_OUTLINE,
                         size = 1.5f,
                         contentDescription = if (track?.isFavorite == true) "Favorited" else "Favorite",
                         modifier = Modifier
-                            .lightClickable { viewModel.toggleFavoriteCurrentTrack() }
-                            .padding(horizontal = 1f.gridUnitsAsDp()),
-                    )
+                            .lightClickable { viewModel.toggleFavoriteCurrentTrack() },
+                    ) }
                     // Opens LyricsScreen (issue #14) — a separate full screen, not
                     // an inline pane here: this screen is already full (art, title,
                     // artist, progress, duration, this icon row, Up Next, transport
@@ -475,25 +472,23 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                     // rendered as a couple of clipped pixels on-device, confirmed
                     // live. Only shown once something is actually playing.
                     if (track != null) {
-                        LightIcon(
+                        IconSlot { LightIcon(
                             icon = LightIcons.AUDIO_MESSAGE,
                             size = 1.5f,
                             contentDescription = "Lyrics",
                             modifier = Modifier
-                                .lightClickable { navigateTo(::LyricsScreen) }
-                                .padding(horizontal = 1f.gridUnitsAsDp()),
-                        )
+                                .lightClickable { navigateTo(::LyricsScreen) },
+                        ) }
                         // Download the playing song (issue #48) — same icon, label
                         // and tap behaviour as every list's per-track download row
                         // (TrackActionItems.kt's downloadStatusIcon/Label).
-                        LightIcon(
+                        IconSlot { LightIcon(
                             icon = downloadStatusIcon(downloadStatus),
                             size = 1.5f,
                             contentDescription = downloadStatusLabel(downloadStatus),
                             modifier = Modifier
-                                .lightClickable { viewModel.toggleDownloadCurrentTrack() }
-                                .padding(horizontal = 1f.gridUnitsAsDp()),
-                        )
+                                .lightClickable { viewModel.toggleDownloadCurrentTrack() },
+                        ) }
                     }
                     // Sleep timer — tapping always opens SleepTimerPickerScreen,
                     // whether or not one's currently running: with nothing running it's
@@ -505,13 +500,12 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                     // states reuse ToggleableIcon's pill-background treatment
                     // instead of swapping the glyph itself, same as
                     // shuffle/repeat just above.
-                    ToggleableIcon(
+                    IconSlot { ToggleableIcon(
                         icon = LightIcons.ALARM,
                         active = sleepTimerState != null,
                         contentDescription = if (sleepTimerState != null) "Sleep timer running" else "Sleep timer",
                         onClick = { navigateTo(::SleepTimerPickerScreen) },
-                        modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
-                    )
+                    ) }
                 }
 
                 // The star's own filled/outline state already reflects the tap
@@ -573,6 +567,16 @@ private fun formatDuration(ms: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%d:%02d".format(minutes, seconds)
+}
+
+/**
+ * One icon of Now Playing's toggle row, in an equal share of the row's width and centred in it. The row used to space icons by padding
+ * alone, so the larger circle of a toggle and the plainer star, lyrics and download glyphs left uneven gaps and the row looked
+ * off-centre (reported live); equal slots make the spacing even whatever each icon's own size.
+ */
+@Composable
+private fun RowScope.IconSlot(content: @Composable () -> Unit) {
+    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) { content() }
 }
 
 /**
