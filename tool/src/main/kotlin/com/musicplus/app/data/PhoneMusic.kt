@@ -196,8 +196,8 @@ class PhoneMusic(
 }
 
 /** The tool's shared folder for music, under its files directory: [TOOL_MANAGER_MUSIC_PATH] inside the folder the SDK's file share serves to the Tool Manager. */
-const val PHONE_MUSIC_DIR = "shared/music"
-const val TOOL_MANAGER_MUSIC_PATH = "music"
+const val PHONE_MUSIC_DIR = "shared/musicplus"
+const val TOOL_MANAGER_MUSIC_PATH = "musicplus"
 
 /** What a file says about itself. [hasArt]: it carries an embedded picture (the only art a file can have here; a `cover.jpg` beside it is not read). */
 data class FileTags(

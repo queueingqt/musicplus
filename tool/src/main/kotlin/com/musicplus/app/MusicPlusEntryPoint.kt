@@ -25,7 +25,7 @@ object MusicPlusEntryPoint : LightEntryPoint {
     }
 
     /**
-     * What Light's Tool Manager shows for Music +: one folder, "Music", that audio files are dropped into from a computer (mp3, flac,
+     * What Light's Tool Manager shows for Music +: one folder, "Music +" (`musicplus`, so it is not mistaken for the phone's own Music app), that audio files are dropped into from a computer (mp3, flac,
      * ogg, opus, m4a, aac, wav). Not part of the cloud backup: a music library is too large for it, and the person has the files.
      */
     override fun getToolManagerManifest(): ClientToolManifest = ClientToolManifest(
@@ -33,7 +33,7 @@ object MusicPlusEntryPoint : LightEntryPoint {
         roots = listOf(
             ClientLeafNode(
                 FileBrowserSpec(
-                    label = "Music",
+                    label = "Music +",
                     path = TOOL_MANAGER_MUSIC_PATH,
                     headerText = "Drop audio files here (mp3, flac, ogg, opus, m4a, aac, wav). They show up in Music + as Phone Only songs, " +
                         "grouped by their tags, and play with no server.",
