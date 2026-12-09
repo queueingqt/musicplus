@@ -1,7 +1,8 @@
 # Music +
 
-A full-featured music player for the [Light Phone III](https://www.thelightphone.com/) to access your self-hosted [Navidrome](https://www.navidrome.org/) music server (or any other
-Subsonic-API-compatible server — Gonic, Airsonic, etc.).
+A full-featured music player for the [Light Phone III](https://www.thelightphone.com/) to access your self-hosted music: [Navidrome](https://www.navidrome.org/) or any other
+Subsonic-API-compatible server (Gonic, Airsonic, etc.), [Jellyfin](https://jellyfin.org/), or [Plex](https://www.plex.tv/). You can also put music straight onto the phone
+from the Light dashboard, with no server at all.
 
 **Fully offline-capable.** Download any song, album, or playlist for offline listening. Favorites, playlist edits, and everything else seamlessly sync automatically the next time you're connected.
 
@@ -34,6 +35,23 @@ Subsonic-API-compatible server — Gonic, Airsonic, etc.).
   <img src="screenshots/album-detail.png" width="200" alt="Album detail screen with track list and a favorite star on the title" />
 </p>
 
+### Servers and music on the phone
+
+- **Subsonic, Jellyfin and Plex**, several at once. Each can be turned on or off, and
+  deleted (keeping or removing what you downloaded from it) from its long-press menu.
+- **Plex** signs in two ways: **Link with plex.tv** (enter the 4-character code at
+  plex.tv/link) or a server address plus token.
+- **Light dashboard music** — songs transferred from the Light dashboard (folder `musicplus`)
+  show up as Phone Only songs, with no server needed.
+
+### Endless play
+
+Turn on the ∞ button (Home and Now Playing) and the queue tops itself up as it runs
+low: from your library, and from the server's own similar songs and similar artists'
+top songs. It uses your play history (what you play a lot, and what you heard
+recently), starts from an empty queue, and if the queue stops on a song whose server
+is off or unreachable it carries on with songs from a server that answers.
+
 ### Long-press action menu
 
 Long-press any track, album, or playlist for its actions: favorite, add to
@@ -63,19 +81,19 @@ Albums, Artists, Songs, Search, Favorites, and Playlists.
 
 - A persistent mini-player
 - Now Playing opens by tapping the mini-player
-- Server connection is configurable in Settings, with support for saving more
-  than one server
+- Servers are configurable in Settings (see above)
 - Preferences: show/hide album artwork, and "Downloaded only" (every list shows
-  just what is on the phone). Haptic feedback follows LightOS's own
+  just what is on the phone), and "Clear all local data", which also deletes the
+  songs transferred from the dashboard. Haptic feedback follows LightOS's own
   setting (see the temporary workaround noted in `SETUP.md`).
 
 ## How it's built
 
 - Kotlin + Jetpack Compose + Coroutines + MVVM, per the Light SDK's own
   conventions — see `SETUP.md` for build details.
-- Networking via [Ktor](https://ktor.io/) against the open Subsonic REST API
-  (`src/.../data/Subsonic*.kt`) — works against any Subsonic-compatible server,
-  not just Navidrome.
+- Networking via [Ktor](https://ktor.io/). One `MusicApi` interface with an adapter per
+  server type: the open Subsonic REST API (`src/.../data/Subsonic*.kt`, any
+  Subsonic-compatible server), Jellyfin, and Plex (`Plex*.kt`).
 - Persistence via Room (library cache, favorites, download index, play queue,
   offline sync queue) and DataStore (server connection, preferences, playback
   resume state).
@@ -105,7 +123,11 @@ tool/src/main/kotlin/com/musicplus/app/
   SettingsScreen.kt, ServerSettingsScreen.kt, ServerEditScreen.kt,
   PreferencesScreen.kt           server config / app settings
   data/
+    MusicApi.kt                   the interface every server type implements
     Subsonic{Client,Api,Dtos}.kt  Subsonic/Navidrome REST client
+    Jellyfin*.kt, Plex*.kt        Jellyfin and Plex adapters (PlexAccount = plex.tv link)
+    PhoneMusic.kt                 Light dashboard songs (Phone Only library)
+    playback/Endless*.kt          endless play: when to add, which songs
     ServerConfigRepository.kt     server URL/credentials (DataStore-backed)
     SubsonicApiHolder.kt          lazy API-client resolution
     Local{Entities,Daos}.kt,
@@ -133,6 +155,7 @@ run against the SDK's emulator, and sideload onto a real device.
 
 ## What leaves the device
 
-Music + talks only to the server(s) you add (Subsonic/Navidrome-compatible or Jellyfin), with the login you gave it. It has no analytics, no
+Music + talks only to the server(s) you add (Subsonic/Navidrome-compatible, Jellyfin or Plex), with the login you gave it. The one other
+address it contacts is plex.tv, and only while you use **Link with plex.tv**: to get a link code and to list the servers on your Plex account. It has no analytics, no
 tracking, no advertising, no crash reporting and no update check; the on-device log exists only in debug builds. If you turn on Scrobbling,
 the listens are relayed by your own server to a Last.fm/ListenBrainz account you linked there; this app never talks to those services.
