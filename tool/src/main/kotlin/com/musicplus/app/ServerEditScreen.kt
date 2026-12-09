@@ -271,9 +271,9 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                     label = "Server URL",
                     value = baseUrl,
                     placeholder = when (kind) {
-                        ServerKind.JELLYFIN -> "http://jellyfin.example.com:8096"
-                        ServerKind.PLEX -> "http://192.168.1.10:32400"
-                        ServerKind.SUBSONIC -> "https://music.example.com"
+                        ServerKind.JELLYFIN -> "e.g. http://jellyfin.example.com:8096"
+                        ServerKind.PLEX -> "e.g. http://192.168.1.10:32400"
+                        ServerKind.SUBSONIC -> "e.g. https://music.example.com"
                     },
                     onClick = {
                         navigateTo({ a -> TextEditScreen(a, "Server URL", baseUrl) }) { result ->
@@ -295,7 +295,7 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                     LightTextField(
                         label = "Token",
                         value = if (plexToken.isBlank()) "" else "•".repeat(minOf(plexToken.length, 20)),
-                        placeholder = "X-Plex-Token",
+                        placeholder = "Paste your Plex token",
                         onClick = {
                             editText(title = "Plex token", text = plexToken, password = true) { result ->
                                 if (result is LightTextEditResult.Submitted) viewModel.onPlexTokenChange(result.text)
