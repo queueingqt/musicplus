@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
+import com.musicplus.app.data.AppLogger
 import com.musicplus.app.data.PlexAccount
 import com.musicplus.app.data.PlexApiException
 import com.musicplus.app.data.PlexIdentity
@@ -88,12 +89,16 @@ class PlexLinkScreenViewModel(
         linking = viewModelScope.launch {
             val plex = account ?: newAccount(clientId).also { account = it }
             _state.value = PlexLinkState.Asking
-            val pin = plex.requestPin().getOrElse { return@launch stopped("Couldn't reach plex.tv. Check the connection and try again.") }
+            val pin = plex.requestPin().getOrElse {
+                AppLogger.e("PlexLink", "asking plex.tv for a code failed: ${it::class.simpleName}: ${it.message}")
+                return@launch stopped("Couldn't reach plex.tv. Check the connection and try again.")
+            }
             _state.value = PlexLinkState.Code(pin.code)
             val granted = plex.awaitToken(pin) ?: return@launch stopped("The code wasn't entered in time.")
             token = granted
             _state.value = PlexLinkState.Working("Finding your servers")
             val servers = plex.servers(granted).getOrElse {
+                AppLogger.e("PlexLink", "listing the account's servers failed: ${it::class.simpleName}: ${it.message}")
                 return@launch stopped(if (it is PlexApiException && it.code == 401) "Plex didn't accept the sign-in." else "Couldn't list your servers.")
             }
             when (servers.size) {
