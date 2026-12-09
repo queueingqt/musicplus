@@ -51,6 +51,18 @@ sealed interface ActionMenuSelection {
 
     /** Leave this menu and open another screen, instead of returning to the row's screen. */
     class Navigate(val open: () -> Unit) : ActionMenuSelection
+
+    /**
+     * Asks to confirm, and once the person has, runs [onConfirm] and closes this menu: for an action that removes what the menu is
+     * about, which would otherwise be left open over something that is gone (a deleted server's menu). Nothing happens if the
+     * dialog is declined or times out, and the row stays as it was.
+     */
+    class ConfirmThenClose(
+        val title: String,
+        val message: String,
+        val confirmContentDescription: String,
+        val onConfirm: () -> Unit,
+    ) : ActionMenuSelection
 }
 
 data class ActionMenuItem(
@@ -117,8 +129,17 @@ fun confirmActionItem(
     confirmTitle: String,
     confirmMessage: String,
     confirmContentDescription: String = label,
+    /** True for an action that removes what the menu is about: the menu then closes once it is confirmed, instead of staying open over something that is gone. */
+    closesMenuWhenConfirmed: Boolean = false,
     onConfirm: () -> Unit,
 ): ActionMenuItem {
+    if (closesMenuWhenConfirmed) {
+        return ActionMenuItem(
+            icon = icon,
+            label = label,
+            onSelect = ActionMenuSelection.ConfirmThenClose(confirmTitle, confirmMessage, confirmContentDescription, onConfirm),
+        )
+    }
     lateinit var item: ActionMenuItem
     item = ActionMenuItem(
         icon = icon,
@@ -214,6 +235,10 @@ class ActionsMenuScreen(
             when (val selection = item.onSelect) {
                 is ActionMenuSelection.Perform -> scope.launch { state.perform(item.key, selection) }
                 is ActionMenuSelection.Navigate -> state.navigate(selection, goBack = { goBack() })
+                is ActionMenuSelection.ConfirmThenClose -> confirm(selection.title, selection.message, selection.confirmContentDescription) {
+                    selection.onConfirm()
+                    close()
+                }
             }
         }
 

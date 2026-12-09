@@ -89,6 +89,7 @@ internal fun serverRemovalItems(name: String, downloads: DownloadSummary?, onRem
                 confirmTitle = "Delete \"$name\"?",
                 confirmMessage = "Its library leaves this phone. Nothing on the server is touched.",
                 confirmContentDescription = "Delete server",
+                closesMenuWhenConfirmed = true,
                 onConfirm = { onRemove(false) },
             ),
         )
@@ -100,6 +101,7 @@ internal fun serverRemovalItems(name: String, downloads: DownloadSummary?, onRem
             confirmTitle = "Delete \"$name\"?",
             confirmMessage = keepDownloadsMessage(downloads),
             confirmContentDescription = "Delete server, keep downloads",
+            closesMenuWhenConfirmed = true,
             onConfirm = { onRemove(true) },
         ),
         confirmActionItem(
@@ -108,6 +110,7 @@ internal fun serverRemovalItems(name: String, downloads: DownloadSummary?, onRem
             confirmTitle = "Delete \"$name\" and its downloads?",
             confirmMessage = deleteWithDownloadsMessage(downloads),
             confirmContentDescription = "Delete server and downloads",
+            closesMenuWhenConfirmed = true,
             onConfirm = { onRemove(false) },
         ),
     )
@@ -125,6 +128,7 @@ internal fun removedServerItems(name: String, summary: DownloadSummary?, onDelet
         confirmTitle = "Delete downloads?",
         confirmMessage = deleteKeptDownloadsMessage(name, summary),
         confirmContentDescription = "Delete downloads",
+        closesMenuWhenConfirmed = true,
         onConfirm = onDeleteDownloads,
     ),
 )

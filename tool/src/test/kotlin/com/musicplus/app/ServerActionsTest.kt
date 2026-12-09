@@ -28,6 +28,23 @@ class ServerActionsTest {
     }
 
     @Test
+    fun everyDeleteClosesTheMenuOnceConfirmedButTurningOnOrOffDoesNot() {
+        val deletes = serverRemovalItems("NASTY", many) { } + serverRemovalItems("NASTY", none) { } + removedServerItems("NASTY", many) { }
+        deletes.forEach { assertIs<ActionMenuSelection.ConfirmThenClose>(it.onSelect, it.label) }
+        assertIs<ActionMenuSelection.Perform>(serverToggleItem(isOn = true) { }.onSelect, "the toggle flips in place and the menu stays")
+    }
+
+    @Test
+    fun aConfirmedDeleteRunsItsActionOnlyWhenTheDialogIsConfirmed() {
+        var removed: Boolean? = null
+        val item = serverRemovalItems("NASTY", many) { keep -> removed = keep }.first()
+        val selection = assertIs<ActionMenuSelection.ConfirmThenClose>(item.onSelect)
+        assertEquals(null, removed, "choosing the row only asks")
+        selection.onConfirm()
+        assertEquals(true, removed, "keep downloads")
+    }
+
+    @Test
     fun aServerThatIsOffOffersTurnOn() {
         assertEquals("Turn on", serverToggleItem(isOn = false) { }.label)
         assertEquals("Turn off", serverToggleItem(isOn = true) { }.label)
