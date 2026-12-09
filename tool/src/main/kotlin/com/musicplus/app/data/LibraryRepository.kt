@@ -306,7 +306,7 @@ class LibraryRepository(
         val stars = localStars()
         val live = HashMap<String, SearchResults>()
         val lock = Mutex()
-        fun merged(): SearchResults {
+        suspend fun merged(): SearchResults {
             fun <T> pick(id: String, fromLive: (SearchResults) -> List<T>, fromLocal: List<T>, serverOf: (T) -> String?) =
                 live[id]?.let(fromLive) ?: fromLocal.filter { serverOf(it) == id }
             // Interleaved by rank, each server's best match first, so no server's results sit below another's whole page.
@@ -351,8 +351,10 @@ class LibraryRepository(
         return buildList { for (rank in 0 until longest) for (list in lists) list.getOrNull(rank)?.let { add(it) } }
     }
 
-    private fun labelled(results: SearchResults) =
-        SearchResults(ServerLabels.artists(results.artists), ServerLabels.albums(results.albums), ServerLabels.tracks(results.tracks))
+    private suspend fun labelled(results: SearchResults): SearchResults {
+        val shared = withAlbumArt(results)
+        return SearchResults(ServerLabels.artists(shared.artists), ServerLabels.albums(shared.albums), ServerLabels.tracks(shared.tracks))
+    }
 
     private suspend fun searchLocal(query: String): SearchResults {
         val servers = shownServerIds.first()
@@ -362,6 +364,23 @@ class LibraryRepository(
             albumDao.search(query, servers).map { it.toDomain() },
             trackDao.search(query, servers).map { it.toTrack(downloadsById[it.id]) },
         )
+    }
+
+    /**
+     * Gives every song of an album the album's picture. A server hands each song its own cover-art id even when the picture is the
+     * same one (Navidrome's per-song `mf-` ids), and the art cache is keyed by that id, so a list of songs from one album fetched the
+     * same picture once per song as each scrolled into view (reported live in search, 2026-12-08). The album's own id is shared by all its
+     * songs: taken from the album when it is known (in the results, else in the library cache), else the first song of the album that
+     * has one stands for all of them. A song with no album keeps its own.
+     */
+    private suspend fun withAlbumArt(results: SearchResults): SearchResults {
+        val albumIds = results.tracks.mapNotNullTo(LinkedHashSet()) { it.albumId }
+        if (albumIds.isEmpty()) return results
+        val known = HashMap<String, String>()
+        results.albums.forEach { album -> album.coverArtId?.let { known[album.id] = it } }
+        val missing = albumIds.filter { it !in known }
+        for (chunk in missing.chunked(500)) albumDao.getByIds(chunk).forEach { entity -> entity.coverArtId?.let { known[entity.id] = it } }
+        return shareAlbumArt(results, known)
     }
 
     /**
@@ -457,4 +476,21 @@ class LibraryRepository(
     private fun ArtistEntity.toDomain() = Artist(id, name, coverArtId, albumCount, starred)
     private fun AlbumEntity.toDomain() = Album(id, name, artistId, artistName, coverArtId, songCount, durationSec, year, starred)
     // ApiSong.toTrackEntity() / TrackEntity.toTrack() — see TrackMapping.kt.
+}
+
+/** The pure half of [LibraryRepository.withAlbumArt]: [albumArt] is the cover-art id of each album already known, by album id. */
+internal fun shareAlbumArt(results: SearchResults, albumArt: Map<String, String>): SearchResults {
+    val firstSong = HashMap<String, String>()
+    for (track in results.tracks) {
+        val albumId = track.albumId ?: continue
+        val art = track.coverArtId ?: continue
+        firstSong.getOrPut(albumId) { art }
+    }
+    return results.copy(
+        tracks = results.tracks.map { track ->
+            val albumId = track.albumId ?: return@map track
+            val shared = albumArt[albumId] ?: firstSong[albumId] ?: return@map track
+            if (shared == track.coverArtId) track else track.copy(coverArtId = shared)
+        },
+    )
 }
