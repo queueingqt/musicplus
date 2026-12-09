@@ -14,6 +14,8 @@ import com.musicplus.app.data.AppState
 import com.musicplus.app.data.AppGraph
 import com.musicplus.app.data.AppSettingsRepository
 import com.musicplus.app.data.LocalDataRepository
+import com.musicplus.app.data.PhoneMusic
+import com.musicplus.app.data.PhoneMusicHub
 import com.musicplus.app.data.ServerScope
 import com.musicplus.app.data.SyncQueueRepository
 import com.thelightphone.sdk.LightScreen
@@ -29,6 +31,7 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -81,6 +84,14 @@ class SettingsScreenViewModel(
 
     /** See [AppScrobblePrefs.lastError]'s doc — set by PlaybackRepository's own scrobble watcher, not this screen. */
     val scrobblingError: StateFlow<String?> = appState.scrobbleError.value
+
+    /** What the dashboard transfer folder holds, for the clear warning. Read when the screen opens; zero until then and when the app has no such folder. */
+    private val _dashboardMusic = MutableStateFlow(PhoneMusic.Summary(0, 0L))
+    val dashboardMusic: StateFlow<PhoneMusic.Summary> = _dashboardMusic
+
+    init {
+        viewModelScope.launch { PhoneMusicHub.current?.summary()?.let { _dashboardMusic.value = it } }
+    }
 
     fun clearAllLocalData() {
         viewModelScope.launch { localDataRepository.clearAll() }
@@ -172,6 +183,8 @@ class SettingsScreen(activity: SealedLightActivity) : LightScreen<Unit, Settings
                                     phoneOnlyPlaylists = viewModel.appState.library.phoneOnlyPlaylistCount(),
                                     phoneOnlyFavorites = viewModel.appState.library.phoneOnlyFavoriteCount(),
                                     pendingChanges = pendingSyncCount,
+                                    dashboardSongs = viewModel.dashboardMusic.value.songs,
+                                    dashboardBytes = viewModel.dashboardMusic.value.bytes,
                                 ),
                                 confirmContentDescription = "Clear all local data",
                                 onConfirm = { viewModel.clearAllLocalData() },

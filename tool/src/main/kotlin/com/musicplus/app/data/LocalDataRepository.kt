@@ -23,8 +23,12 @@ class LocalDataRepository(
     private val playbackStateRepository: PlaybackStateRepository,
     /** Every kind of file the phone keeps (streamed copies, art, lyrics, downloads). */
     private val files: List<KeptFiles>,
+    /** The songs transferred onto the phone from the Light dashboard: their files are deleted too, since "all" means all. */
+    private val phoneMusic: PhoneMusic? = null,
 ) {
     suspend fun clearAll() {
+        // The files first: a scan that ran between the two steps would put the rows straight back.
+        phoneMusic?.deleteFiles()
         database.artistDao().deleteAll()
         database.albumDao().deleteAll()
         database.trackDao().deleteAll()

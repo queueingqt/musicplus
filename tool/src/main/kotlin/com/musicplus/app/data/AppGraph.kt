@@ -235,6 +235,7 @@ object AppGraph {
             database = database,
             playbackStateRepository = playbackStateRepository,
             files = listOf(streamCache, albumArtRepository, lyricsStore, downloadRepository),
+            phoneMusic = phoneMusic,
         )
 
         // Periodic backstop (WorkManager's own 15-minute floor — see

@@ -4,6 +4,7 @@ import com.musicplus.app.data.LibraryState
 import com.musicplus.app.data.ServerScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The warning before an irreversible delete, word for word: counts, plurals and what it says is lost. */
 class ClearDataWarningTest {
@@ -59,5 +60,13 @@ class ClearDataWarningTest {
         library.playlists.set(listOf(playlist("srv:1"), playlist("${ServerScope.PHONE}:a"), playlist("${ServerScope.PHONE}:b")))
         assertEquals(2, library.phoneOnlyPlaylistCount(), "only the ones living on the phone")
         assertEquals(0, library.phoneOnlyFavoriteCount())
+    }
+
+    @Test
+    fun dashboardSongsAreNamedWithCountAndSize() {
+        val m = clearAllDataMessage(0, 0, 0, dashboardSongs = 12, dashboardBytes = 300_000_000)
+        assertTrue(m.startsWith("This also deletes the 12 songs ("), m)
+        assertTrue("transferred from the Light dashboard" in m, m)
+        assertEquals(base, clearAllDataMessage(0, 0, 0, dashboardSongs = 0))
     }
 }

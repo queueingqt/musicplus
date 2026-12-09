@@ -155,4 +155,19 @@ class PhoneMusicTest {
         assertTrue(PhoneMusic.isAudio(f("a.MP3")) && PhoneMusic.isAudio(f("b.flac")) && PhoneMusic.isAudio(f("c.opus")) && PhoneMusic.isAudio(f("d.m4a")))
         assertTrue(!PhoneMusic.isAudio(f("notes.txt")) && !PhoneMusic.isAudio(f("cover.jpg")) && !PhoneMusic.isAudio(f(".hidden.mp3")) && !PhoneMusic.isAudio(f("x.mp3.part")))
     }
+
+    @Test
+    fun summaryCountsAudioAndDeleteFilesEmptiesTheFolderButKeepsIt() = kotlinx.coroutines.runBlocking {
+        val root = createTempDirectory().toFile()
+        File(root, "a/one.mp3").also { it.parentFile!!.mkdirs(); it.writeBytes(ByteArray(10)) }
+        File(root, "two.flac").writeBytes(ByteArray(30))
+        File(root, "notes.txt").writeBytes(ByteArray(5))
+        // Neither call touches the database, so a dao that refuses every call proves it.
+        val dao = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(PhoneLibraryDao::class.java)) { _, _, _ -> error("dao used") } as PhoneLibraryDao
+        val music = PhoneMusic(root, dao, PhoneMusic.TagReader { null })
+        assertEquals(PhoneMusic.Summary(2, 40L), music.summary())
+        music.deleteFiles()
+        assertTrue(root.isDirectory && root.listFiles()!!.isEmpty())
+        assertEquals(PhoneMusic.Summary(0, 0L), music.summary())
+    }
 }

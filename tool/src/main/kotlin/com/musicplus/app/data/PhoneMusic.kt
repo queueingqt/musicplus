@@ -49,6 +49,24 @@ class PhoneMusic(
         }
     }
 
+    /** How many songs the folder holds and how much room they take, for what a clear is about to delete. */
+    data class Summary(val songs: Int, val bytes: Long)
+
+    suspend fun summary(): Summary = withContext(Dispatchers.IO) {
+        val audio = root.walkTopDown().filter { it.isFile && isAudio(it) }.toList()
+        Summary(audio.size, audio.sumOf { it.length() })
+    }
+
+    /**
+     * Deletes everything in the folder (the folder itself stays, since the dashboard's file browser points at it): the songs the person
+     * transferred, and whatever sat beside them. Under the scan's lock so a scan cannot read the folder half-emptied. The library rows
+     * are not touched here: whoever clears the files clears those too.
+     */
+    suspend fun deleteFiles() = lock.withLock {
+        withContext(Dispatchers.IO) { root.listFiles()?.forEach { it.deleteRecursively() } }
+        Unit
+    }
+
     /** Tags and length of one file, or null when it cannot be read as audio. */
     fun interface TagReader {
         fun read(file: File): FileTags?
