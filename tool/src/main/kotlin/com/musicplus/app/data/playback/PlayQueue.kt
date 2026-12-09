@@ -727,6 +727,33 @@ class PlayQueue(
     }
 
     /**
+     * Removes the song that is playing, which [removeAt] and [clear] deliberately do not (that is a skip, and they are edits). It is
+     * the only way to get rid of the song "Clear queue" leaves behind, and so the only way to end up with an empty queue.
+     *
+     * What plays afterwards is the song that followed it, if the queue was playing and one follows. Paused, nothing starts: the queue is
+     * left on that song, not loaded, as a restored queue is, so removing a song never starts music by itself. When none follows, playback
+     * stops and the queue is left on its new last song; when it was the only song the queue is empty (shuffle, repeat and endless play stay as they were).
+     */
+    fun removePlaying() {
+        val s = session.value
+        if (s.queue.isEmpty()) return
+        val index = queueIndex().coerceIn(0, s.queue.lastIndex)
+        val rest = s.queue.filterIndexed { i, _ -> i != index }
+        val target = index.coerceAtMost((rest.size - 1).coerceAtLeast(0))
+        if (shownPlaying() && index <= rest.lastIndex) {
+            playAsync(rest, target)
+            return
+        }
+        supersede()
+        player.pause()
+        preShuffleOrder = null
+        restoredPositionMs = 0L
+        if (rest.isEmpty()) art.value = null
+        session.update { it.copy(queue = rest, pendingIndex = target, hold = Hold.NOTHING, loading = false, holdingPlaying = null, streaming = emptySet(), loadError = null) }
+        checkpoint()
+    }
+
+    /**
      * Removes the upcoming song at [index]. Only indices after the playing one are eligible: removing "the current song" would mean
      * deciding what plays next, which is a skip, not a queue edit.
      */

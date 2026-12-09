@@ -61,6 +61,18 @@ class ScrobbleSink(
 }
 
 /**
+ * Remembers every listen that counts, for [com.musicplus.app.data.PlayHistoryDao]: the popularity and "heard lately" endless play
+ * weighs. A listen counts after the same threshold the scrobble uses, so a song skipped after a few seconds is not a play. Always on,
+ * for every server and for the phone's own songs, since it is the phone's own memory and goes nowhere.
+ */
+class HistorySink(
+    private val dao: com.musicplus.app.data.PlayHistoryDao,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+) : ListenSink {
+    override suspend fun counted(listen: Listen) = dao.recordPlay(listen.trackId, nowMs())
+}
+
+/**
  * Reports playback to a server that keeps a resume position and play history ([com.musicplus.app.data.MusicApi.playReporter],
  * Jellyfin's own reporting): unconditional, never gated by the scrobbling setting, because it drives that server's own resume position
  * and play history and has nothing to do with a Last.fm relay. Start when a listen begins, Progress at the [ListenReporting] interval

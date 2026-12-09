@@ -115,7 +115,9 @@ class EndlessPlayTest {
         recent: Set<String> = emptySet(),
         count: Int = 5,
         playable: (Track) -> Boolean = all,
-    ) = Suggestions.pick(candidates, queue, recent, count, playable, Random(1)).map { it.id }
+        history: Map<String, PlayStat> = emptyMap(),
+        now: Long = DAY * 100,
+    ) = Suggestions.pick(candidates, queue, queue.mapTo(HashSet()) { it.id } + recent, count, playable, history, now, Random(1)).map { it.id }
 
     @Test
     fun neverASongAlreadyQueuedOrHeardLately() {
@@ -186,5 +188,95 @@ class EndlessPlayTest {
     fun askingForNothingOrHavingNothingGivesNothing() {
         assertEquals(emptyList(), pick(listOf(cand(track("a"))), count = 0))
         assertEquals(emptyList(), pick(emptyList()))
+    }
+
+    // ---- the play history: popularity against repetition ----
+
+    private val now = DAY * 100
+
+    private fun heard(count: Int, agoMs: Long) = PlayStat(count, now - agoMs)
+
+    @Test
+    fun aSongNeverHeardIsNeitherHelpedNorHindered() {
+        assertEquals(0.0, Suggestions.historyAdjustment(null, now))
+        assertEquals(0.0, Suggestions.historyAdjustment(PlayStat(0, now), now))
+    }
+
+    @Test
+    fun popularityGrowsWithTheCountButFlattensOut() {
+        val long = 30 * DAY // so long ago that the repeat penalty is nil
+        val few = Suggestions.historyAdjustment(heard(2, long), now)
+        val some = Suggestions.historyAdjustment(heard(10, long), now)
+        val loved = Suggestions.historyAdjustment(heard(Suggestions.POPULARITY_SATURATION, long), now)
+        val absurd = Suggestions.historyAdjustment(heard(10_000, long), now)
+        assertTrue(few > 0 && few < some && some < loved, "$few $some $loved")
+        assertEquals(loved, absurd, 1e-6, "ten thousand plays are worth no more than twenty")
+        assertEquals(Suggestions.POPULARITY_BONUS, loved, 0.01)
+    }
+
+    @Test
+    fun theRepeatPenaltyStartsLargeAndHalvesEveryHalfLife() {
+        val justNow = Suggestions.historyAdjustment(heard(1, 0), now) - Suggestions.historyAdjustment(heard(1, 400 * DAY), now)
+        val halfLife = (Suggestions.REPEAT_HALF_LIFE_HOURS * 3_600_000).toLong()
+        val afterOne = Suggestions.historyAdjustment(heard(1, halfLife), now) - Suggestions.historyAdjustment(heard(1, 400 * DAY), now)
+        assertEquals(-Suggestions.REPEAT_PENALTY, justNow, 0.01)
+        assertEquals(justNow / 2, afterOne, 0.01)
+    }
+
+    @Test
+    fun aWellLovedSongHeardMinutesAgoIsHeldBackButComesBackWithinAboutADay() {
+        val minutesAgo = Suggestions.historyAdjustment(heard(50, 10 * 60_000L), now)
+        val yesterday = Suggestions.historyAdjustment(heard(50, DAY), now)
+        val lastWeek = Suggestions.historyAdjustment(heard(50, 7 * DAY), now)
+        assertTrue(minutesAgo < -1.5, "held back right after: $minutesAgo")
+        assertTrue(yesterday > 0, "popular again after a day: $yesterday")
+        assertTrue(lastWeek > yesterday, "and more so later: $lastWeek")
+    }
+
+    @Test
+    fun aPopularSongNotHeardLatelyBeatsOneNeverHeard() {
+        val got = pick(listOf(cand(track("new", artist = "A")), cand(track("loved", artist = "B"))), count = 1, history = mapOf("loved" to heard(30, 3 * DAY)))
+        assertEquals(listOf("loved"), got)
+    }
+
+    @Test
+    fun aSongJustHeardLosesToOneNeverHeardEvenIfItIsPopular() {
+        val got = pick(listOf(cand(track("loved", artist = "A")), cand(track("new", artist = "B"))), count = 1, history = mapOf("loved" to heard(500, 5 * 60_000L)))
+        assertEquals(listOf("new"), got)
+    }
+
+    @Test
+    fun theHistoryNeverEmptiesTheListASmallLibraryStillGetsMusic() {
+        val candidates = listOf("a", "b", "c").map { cand(track(it, artist = it)) }
+        val all = candidates.associate { it.track.id to heard(3, 60_000L) }
+        assertEquals(3, pick(candidates, history = all).size, "everything was heard a minute ago: the repeats come last, but they come")
+    }
+
+    @Test
+    fun theHistoryOfASongCountsAcrossTiers() {
+        val got = pick(
+            listOf(cand(track("fresh", artist = "A"), SuggestionTier.SIMILAR_ARTISTS), cand(track("tired", artist = "B"), SuggestionTier.SIMILAR_SONGS)),
+            count = 1, history = mapOf("tired" to heard(1, 60_000L)),
+        )
+        assertEquals(listOf("fresh"), got, "a song heard a minute ago falls below even a worse tier")
+    }
+
+    // ---- what counts as already there ----
+
+    @Test
+    fun alreadyThereIsTheUpcomingSongsAndTheRecentlyPlayedWindow() {
+        val s = state(100, 60)
+        val there = EndlessPlay.alreadyThere(s)
+        assertTrue("q99" in there && "q60" in there, "the upcoming and the current")
+        assertTrue("q35" in there && "q34" !in there, "the last ${EndlessPlay.RECENTLY_PLAYED_WINDOW} before the current")
+    }
+
+    @Test
+    fun aShortQueueIsAllAlreadyThere() {
+        assertEquals(setOf("q0", "q1", "q2"), EndlessPlay.alreadyThere(state(3, 1)))
+    }
+
+    private companion object {
+        const val DAY = 24 * 3_600_000L
     }
 }

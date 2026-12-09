@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 /** How long [LibraryRepository.searchStream] waits for one server's live answer before leaving that server with its cached matches. */
 private const val SEARCH_TIMEOUT_MS = 6_000L
 
+private const val SEED_CHOICES = 20
 private const val SIMILAR_SONGS_WANTED = 20
 private const val SIMILAR_SONGS_ENOUGH = 10
 private const val SIMILAR_ARTISTS_WANTED = 3
@@ -396,6 +397,17 @@ class LibraryRepository(
             AppLogger.e("LibraryRepository", "getTopSongs(\"$artistName\") failed", e)
             emptyList()
         }
+    }
+
+    /**
+     * Songs endless play can start from when nothing is queued, best first: a few favorites at random, then a few songs at random, all
+     * from the servers shown. The caller takes the first that can be played now, so a server that is down does not stall the start.
+     */
+    suspend fun endlessSeeds(): List<Track> {
+        val servers = shownServerIds.first()
+        if (servers.isEmpty()) return emptyList()
+        val downloads = downloadRepository.byId()
+        return (trackDao.randomStarredIn(servers, SEED_CHOICES) + trackDao.randomIn(servers, SEED_CHOICES)).map { it.toTrack(downloads[it.id]) }
     }
 
     /**

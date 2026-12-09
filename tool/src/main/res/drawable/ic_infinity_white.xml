@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The endless-play glyph: an infinity sign, drawn like the SDK's own icons (stroke only, 3.0 wide, round caps and joins, white, tinted at
+  draw time by LightThemeTokens) so it sits in the same row as shuffle and repeat without looking like a different set. 38 x 30 is the
+  proportion of the SDK's loop icon. The SDK's LightIconConfiguration is sealed, so this cannot be one of LightIcons: it is drawn by
+  PlayerScreen's ToggleableIcon straight from its resource id.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="38dp"
+    android:height="30dp"
+    android:viewportWidth="38"
+    android:viewportHeight="30">
+    <path
+        android:pathData="M19,15C22,10 26,5.5 30.5,5.5C35,5.5 36.5,10 36.5,15C36.5,20 35,24.5 30.5,24.5C26,24.5 22,20 19,15C16,10 12,5.5 7.5,5.5C3,5.5 1.5,10 1.5,15C1.5,20 3,24.5 7.5,24.5C12,24.5 16,20 19,15"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -17,6 +17,13 @@ object EndlessPlay {
     /** How many songs one top-up adds: enough to be ahead of the player, few enough to stay editable and not flood the fetch scheduler. */
     const val BATCH = 5
 
+    /** How many songs back, from the current one, still count as "just heard" and are not suggested again at once. About an hour and a half of music. */
+    const val RECENTLY_PLAYED_WINDOW = 25
+
+    /** The songs endless play must not add again right now: the ones about to play, the current one, and the last [RECENTLY_PLAYED_WINDOW] before it. Older ones are the history's business, so a small library can come round again. */
+    fun alreadyThere(s: PlaybackState): Set<String> =
+        s.queue.drop((s.currentIndex - RECENTLY_PLAYED_WINDOW).coerceAtLeast(0)).mapTo(HashSet()) { it.id }
+
     /** How many songs to ask for now: [BATCH], or 0 when endless play is off, nothing is playing, or enough is still ahead. */
     fun wanted(s: PlaybackState, playable: (Track) -> Boolean): Int {
         // Only while playing: a restored queue that has not been started, or one that is paused, is not the person's to grow behind their back.
@@ -84,14 +91,23 @@ enum class SuggestionTier(val weight: Double) {
 /** A song that could be queued, and how it was found. [matchesTaste] is the source saying it is of a kind (a genre) the person has been playing lately; the ranker sees artists for itself. */
 data class Candidate(val track: Track, val tier: SuggestionTier, val matchesTaste: Boolean = false)
 
+/** What the history knows of one song: how many listens counted, and when the last one was (epoch ms). */
+data class PlayStat(val count: Int, val lastPlayedMs: Long)
+
 /**
  * Chooses which of the [Candidate]s to queue. Pure and deterministic given [random], so a test can fix the jitter.
  *
  * Rules, in the order they decide:
- *  - never a song already queued or heard lately ([recentIds]), and never one that cannot be played now;
- *  - a better [SuggestionTier] ranks higher; a favorite a little higher; a song by an artist of the last few played, or one the source says
- *    matches what is being played ([Candidate.matchesTaste]), a little higher still (the local tier has nothing else to go on);
- *  - a random jitter smaller than either bonus, so it breaks ties between like songs without outvoting a favorite or a taste match;
+ *  - never a song in [excluded] (the songs about to play, the ones that just did, and what was added lately) or one that cannot be played now;
+ *  - a better [SuggestionTier] ranks higher; a favorite a little higher; a song by an artist of the last few played, or one the source
+ *    says matches what is being played ([Candidate.matchesTaste]), a little higher still;
+ *  - **the history, in balance**: how much a song has been listened to is a sign it is liked, so it earns a bonus that grows with the
+ *    count but flattens out ([POPULARITY_BONUS] at [POPULARITY_SATURATION] listens, so ten thousand plays are not worth more than
+ *    twenty); how lately it was heard is a sign it is about to become annoying, so it carries a penalty that starts large
+ *    ([REPEAT_PENALTY]) and halves every [REPEAT_HALF_LIFE_HOURS]. A song heard minutes ago is held back whatever its count; a
+ *    well-loved song comes back within a day or so; one heard once, long ago, is neither helped nor hindered. The penalty is soft
+ *    on purpose: a small library or a phone with little downloaded still gets music, repeats just come last;
+ *  - a random jitter smaller than any bonus, so it breaks ties between like songs without outvoting them;
  *  - no more than [MAX_SAME_ARTIST_IN_A_ROW] songs by one artist in a row, counting the end of the queue the new songs follow.
  */
 object Suggestions {
@@ -100,31 +116,49 @@ object Suggestions {
     private const val TASTE_BONUS = 0.4
     private const val JITTER = 0.3
 
+    /** The most a song's popularity adds, reached at [POPULARITY_SATURATION] listens. */
+    const val POPULARITY_BONUS = 1.0
+    const val POPULARITY_SATURATION = 20
+
+    /** What a song heard just now loses, and how long that takes to halve. At 6 h it is about 2.1, at 24 h 0.75, at 3 days 0.05. */
+    const val REPEAT_PENALTY = 3.0
+    const val REPEAT_HALF_LIFE_HOURS = 12.0
+
     /** How many of the most recent songs of the queue count as the taste to follow. */
     const val TASTE_WINDOW = 5
+
+    /** What the history adds to (or takes from) a song's score at [nowMs]. Public so the balance can be tested and tuned on its own. */
+    fun historyAdjustment(stat: PlayStat?, nowMs: Long): Double {
+        if (stat == null || stat.count <= 0) return 0.0
+        val popularity = POPULARITY_BONUS * minOf(1.0, Math.log1p(stat.count.toDouble()) / Math.log1p(POPULARITY_SATURATION.toDouble()))
+        val hoursSince = ((nowMs - stat.lastPlayedMs).coerceAtLeast(0L)) / 3_600_000.0
+        val recency = REPEAT_PENALTY * Math.pow(0.5, hoursSince / REPEAT_HALF_LIFE_HOURS)
+        return popularity - recency
+    }
 
     fun pick(
         candidates: List<Candidate>,
         queue: List<Track>,
-        recentIds: Set<String>,
+        excluded: Set<String>,
         count: Int,
         playable: (Track) -> Boolean,
+        history: Map<String, PlayStat> = emptyMap(),
+        nowMs: Long = 0L,
         random: Random = Random.Default,
     ): List<Track> {
         if (count <= 0) return emptyList()
-        val taken = queue.mapTo(HashSet()) { it.id } + recentIds
         val taste = queue.takeLast(TASTE_WINDOW)
         val tasteArtists = taste.mapNotNull { artistKey(it) }.toSet()
 
         // One entry per song, under its best tier.
         val best = LinkedHashMap<String, Candidate>()
         for (c in candidates) {
-            if (c.track.id in taken || !playable(c.track)) continue
+            if (c.track.id in excluded || !playable(c.track)) continue
             val have = best[c.track.id]
             if (have == null || c.tier.weight > have.tier.weight) best[c.track.id] = c
         }
         val scored = best.values.map { c ->
-            var score = c.tier.weight + random.nextDouble() * JITTER
+            var score = c.tier.weight + random.nextDouble() * JITTER + historyAdjustment(history[c.track.id], nowMs)
             if (c.track.isFavorite) score += FAVORITE_BONUS
             if (c.matchesTaste || artistKey(c.track) in tasteArtists) score += TASTE_BONUS
             c to score

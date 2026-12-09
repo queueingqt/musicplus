@@ -134,6 +134,13 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId ORDER BY RANDOM() LIMIT :limit")
     suspend fun randomSongs(serverId: String, limit: Int): List<TrackEntity>
 
+    // Where endless play starts from when nothing is queued (LibraryRepository.endlessSeeds): across every server shown, not one.
+    @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) AND starred = 1 ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomStarredIn(serverIds: List<String>, limit: Int): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomIn(serverIds: List<String>, limit: Int): List<TrackEntity>
+
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<TrackEntity>
 
@@ -396,6 +403,29 @@ interface QueueDao {
  * per batch (a removal used to make each list re-run its whole query twenty-odd times while the next batch was writing).
  */
 @Dao
+interface PlayHistoryDao {
+    /** One more listen to [songId] at [at]: a new row at 1, or the existing row's count plus one. */
+    @Query(
+        "INSERT INTO play_history (songId, playCount, lastPlayedAt) VALUES (:songId, 1, :at) " +
+            "ON CONFLICT(songId) DO UPDATE SET playCount = playCount + 1, lastPlayedAt = :at",
+    )
+    suspend fun recordPlay(songId: String, at: Long)
+
+    @Query("SELECT * FROM play_history WHERE songId IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<PlayHistoryEntity>
+
+    /** [serverId]'s most listened-to songs, most played first and, among equals, the most recently heard. */
+    @Query(
+        "SELECT songId FROM play_history WHERE ${ServerScope.SQL_SERVER_OF_SONG_ID} = :serverId " +
+            "ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit",
+    )
+    suspend fun mostPlayed(serverId: String, limit: Int): List<String>
+
+    @Query("DELETE FROM play_history")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface ServerCleanupDao {
     /**
      * Deletes [serverId]'s library. With [keepDownloads], the songs that have a finished download stay, and so do the
@@ -408,6 +438,7 @@ interface ServerCleanupDao {
         deleteUnusedArtists(serverId)
         deletePlaylistTracks(serverId)
         deletePlaylists(serverId)
+        deletePlayHistoryOfGoneSongs(serverId)
         // Phone Only playlists can hold this server's songs: the ones that went with it leave those playlists too.
         deleteOrphanedPhonePlaylistTracks()
         recountPhonePlaylists()
@@ -427,6 +458,10 @@ interface ServerCleanupDao {
 
     @Query("DELETE FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
     suspend fun deleteTracks(serverId: String)
+
+    /** What was heard of [serverId]'s songs that are no longer held: a song kept with its download keeps its history. */
+    @Query("DELETE FROM play_history WHERE ${ServerScope.SQL_SERVER_OF_SONG_ID} = :serverId AND songId NOT IN (SELECT id FROM tracks)")
+    suspend fun deletePlayHistoryOfGoneSongs(serverId: String)
 
     @Query(
         "DELETE FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId AND id NOT IN " +

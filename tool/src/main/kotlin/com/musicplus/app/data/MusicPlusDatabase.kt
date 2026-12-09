@@ -60,6 +60,7 @@ annotation class DatabaseFactoryAccess
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         PendingMutationEntity::class,
+        PlayHistoryEntity::class,
     ],
     // v2: adds playlists/playlist_tracks (issue #5). v3: adds pending_mutations
     // (issue #24, the offline sync queue). v4: adds downloads.attemptCount (a
@@ -67,10 +68,11 @@ annotation class DatabaseFactoryAccess
     // silently retrying forever with no user-visible signal — reported live).
     // v5: no table changed — every id is now scoped to the server it came from
     // (ServerScope), so two servers' libraries can share one database.
+    // v6: adds play_history (endless play's popularity and "heard lately" signals).
     // See migrateV1ToV2IfNeeded/migrateV2ToV3IfNeeded/migrateV3ToV4IfNeeded/
-    // migrateV4ToV5IfNeeded below for how an existing install is carried forward
+    // migrateV4ToV5IfNeeded/migrateV5ToV6IfNeeded below for how an existing install is carried forward
     // losslessly despite there being no way to register a real Migration object here.
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class MusicPlusDatabase : RoomDatabase() {
@@ -82,6 +84,7 @@ abstract class MusicPlusDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun pendingMutationDao(): PendingMutationDao
     abstract fun serverCleanupDao(): ServerCleanupDao
+    abstract fun playHistoryDao(): PlayHistoryDao
 
     companion object {
         // Read verbatim off a real build's generated MusicPlusDatabase_Impl.kt
@@ -106,6 +109,11 @@ abstract class MusicPlusDatabase : RoomDatabase() {
         // DownloadEntity.attemptCount, not invented.
         private const val V4_IDENTITY_HASH = "a73549bac1003f8e97bf4f7dce702bbd"
 
+        // Same provenance as V2_IDENTITY_HASH above — read verbatim off a real build's generated MusicPlusDatabase_Impl.kt after adding
+        // PlayHistoryEntity, not invented. (v5 had the same table shapes as v4, so a v5 file carries V4_IDENTITY_HASH: the shipped
+        // release's own generated file says a73549ba..., the same.)
+        private const val V6_IDENTITY_HASH = "50d09567203a0f816f4d65bf9b4f21f9"
+
         private const val DB_FILE_NAME = "musicplus.db"
 
         // `buildDatabase` is the SDK's Room-builder extension on SealedLightContext
@@ -117,6 +125,7 @@ abstract class MusicPlusDatabase : RoomDatabase() {
             migrateV2ToV3IfNeeded(lightContext)
             migrateV3ToV4IfNeeded(lightContext)
             migrateV4ToV5IfNeeded(lightContext, activeServerId)
+            migrateV5ToV6IfNeeded(lightContext)
             return lightContext.buildDatabase(MusicPlusDatabase::class.java, DB_FILE_NAME)
         }
 
@@ -268,6 +277,38 @@ abstract class MusicPlusDatabase : RoomDatabase() {
                 }
             } catch (e: Exception) {
                 AppLogger.e("MusicPlusDatabase", "v4 -> v5 id scoping failed; the database is unchanged", e)
+                throw e
+            }
+        }
+
+        /**
+         * v5 -> v6: adds `play_history`. Same raw-SQLite pre-flight as the migrations above, but in ONE transaction (table, identity hash
+         * and version together), so a failure leaves the file exactly as it was at v5; it is logged and rethrown, and the next launch
+         * tries again, rather than being swallowed into Room's own open, which could only complain about a missing migration. The
+         * CREATE statement is the one Room itself generates for [PlayHistoryEntity] (Room checks the table against it on every open).
+         */
+        private fun migrateV5ToV6IfNeeded(lightContext: SealedLightContext) {
+            try {
+                val dbFile = File(lightContext.filesDir.parentFile, "databases/$DB_FILE_NAME")
+                if (!dbFile.exists()) return // fresh install — Room creates everything at v6 itself, nothing to migrate
+
+                val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+                db.use {
+                    if (it.version != 5) return@use // already migrated, or a version this code doesn't know about — leave it alone
+                    it.beginTransaction()
+                    try {
+                        it.execSQL(
+                            "CREATE TABLE IF NOT EXISTS `play_history` (`songId` TEXT NOT NULL, `playCount` INTEGER NOT NULL, `lastPlayedAt` INTEGER NOT NULL, PRIMARY KEY(`songId`))",
+                        )
+                        it.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '$V6_IDENTITY_HASH')")
+                        it.version = 6
+                        it.setTransactionSuccessful()
+                    } finally {
+                        it.endTransaction()
+                    }
+                }
+            } catch (e: Exception) {
+                AppLogger.e("MusicPlusDatabase", "v5 -> v6 (play history) failed; the database is unchanged", e)
                 throw e
             }
         }

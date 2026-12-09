@@ -4,7 +4,7 @@ package com.musicplus.app.data
 /**
  * Wipes everything the app has cached or downloaded locally — library
  * metadata, favorites cache, downloaded audio, cached album art/lyrics, the
- * play queue, and the offline sync queue — without touching saved server
+ * play queue, the play history, and the offline sync queue — without touching saved server
  * credentials or app preferences. The next launch re-syncs from the server as
  * if freshly installed.
  *
@@ -32,6 +32,7 @@ class LocalDataRepository(
         database.downloadDao().deleteAll()
         database.pendingMutationDao().deleteAll()
         database.queueDao().clear()
+        database.playHistoryDao().deleteAll()
 
         playbackStateRepository.clear()
 

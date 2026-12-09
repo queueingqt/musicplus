@@ -90,6 +90,18 @@ data class DownloadEntity(
     val attemptCount: Int = 0,
 )
 
+/**
+ * How much, and how lately, a song has been listened to: one row per song, bumped each time a listen counts (a song heard for a
+ * real while, see ListenTracker, so one skipped after a few seconds is not a play). Endless play reads it both ways: [playCount] as
+ * the song's popularity and [lastPlayedAt] (epoch ms) to hold a song back that was just heard. [songId] is the scoped id.
+ */
+@Entity(tableName = "play_history")
+data class PlayHistoryEntity(
+    @PrimaryKey val songId: String,
+    val playCount: Int,
+    val lastPlayedAt: Long,
+)
+
 /** The persisted "now playing" queue, so it survives process death / a restart. */
 @Entity(tableName = "queue_items")
 data class QueueItemEntity(

@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -448,10 +451,10 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                         onClick = { viewModel.cycleRepeatMode() },
                         modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
                     )
-                    // Endless play: the queue keeps growing with suggested songs. No infinity glyph in LightIcons, so the plus
-                    // ("keeps adding") in the same pill the other two toggles use. Turning it on turns repeat off, and the reverse.
+                    // Endless play: the queue keeps growing with suggested songs. Our own infinity glyph (res/drawable), in the same pill
+                    // the other two toggles use. Turning it on turns repeat off, and the reverse.
                     ToggleableIcon(
-                        icon = LightIcons.ADD,
+                        drawableResource = R.drawable.ic_infinity_white,
                         active = state.endlessPlay,
                         contentDescription = if (state.endlessPlay) "Endless play on" else "Endless play off",
                         onClick = { viewModel.toggleEndlessPlay() },
@@ -576,10 +579,8 @@ private fun formatDuration(ms: Long): String {
  * A shuffle/repeat-style icon that shows whether it's currently active — the
  * plain glyph alone looked identical whether on or off, which is exactly what
  * was reported live: nothing in Now Playing showed shuffle/repeat's current
- * state at all. [active] draws a soft circular pill behind the glyph, same
- * tint MiniPlayerBar already uses for its own background treatment
- * ([LightThemeTokens.colors.contentSecondary]) so this reads as "the app's
- * existing active/highlighted look," not a new one-off style. [badge] (used
+ * state at all. [active] draws the glyph inverted on a solid circle (background colour on content colour): the earlier
+ * soft tint was nearly unreadable on the black-and-white screen. [badge] (used
  * only for REPEAT_TRACK, to distinguish it from REPEAT_QUEUE) overlays a tiny
  * label in the corner — there's no dedicated "repeat one" icon to reach for
  * instead (confirmed via LightIcons source).
@@ -592,18 +593,41 @@ private fun ToggleableIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: String? = null,
+) = ToggleableIcon(icon.drawableResource, active, contentDescription, onClick, modifier, badge)
+
+/**
+ * The same toggle from a drawable resource id: [LightIconConfiguration] is sealed inside the SDK, so an icon of our own (endless
+ * play's infinity sign) cannot be one, but it can be drawn exactly the way [LightIcon] draws one: the theme's content colour, 1.5 grid units square.
+ */
+@Composable
+private fun ToggleableIcon(
+    @DrawableRes drawableResource: Int,
+    active: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
 ) {
     Box(
         modifier = modifier
+            // Active is INVERTED: a solid circle in the content colour with the glyph drawn in the background colour. The old soft
+            // 20% tint was nearly invisible on the phone's black and white screen (reported live, 2026-12-08).
             .background(
-                if (active) LightThemeTokens.colors.contentSecondary.copy(alpha = 0.2f) else Color.Transparent,
+                if (active) LightThemeTokens.colors.content else Color.Transparent,
                 CircleShape,
             )
             .lightClickable(onClick = onClick)
             .padding(0.35f.gridUnitsAsDp()),
         contentAlignment = Alignment.Center,
     ) {
-        LightIcon(icon = icon, size = 1.5f, contentDescription = contentDescription)
+        Image(
+            painter = painterResource(drawableResource),
+            contentDescription = contentDescription,
+            colorFilter = ColorFilter.tint(if (active) LightThemeTokens.colors.background else LightThemeTokens.colors.content),
+            modifier = Modifier
+                .size(1.5f.gridUnitsAsDp())
+                .semantics { this.contentDescription = contentDescription },
+        )
         if (badge != null) {
             // Micro (8sp) was illegible sitting directly on the icon's own
             // strokes — reported live. Superfine (16sp) plus a small solid

@@ -405,6 +405,73 @@ class PlayQueueTest {
         assertTrue(queue.snapshot().isPlaying)
     }
 
+    // ---- removing the song that is playing ----
+
+    @Test
+    fun clearingThenRemovingThePlayingSongEmptiesTheQueue() = run {
+        queue.play(tracks(4), 1)
+        settled(4)
+        queue.clear()
+        until { player.held.size == 1 }
+        delay(60)
+        queue.removePlaying()
+        assertTrue(queue.snapshot().queue.isEmpty(), "the song Clear queue left behind can be removed")
+        assertFalse(queue.snapshot().isPlaying, "and nothing plays")
+        assertNull(queue.saveable(), "an empty queue has nothing to save")
+    }
+
+    @Test
+    fun removingThePlayingSongPlaysTheOneThatFollowedIt() = run {
+        queue.play(tracks(4), 1)
+        settled(4)
+        queue.removePlaying()
+        until { queue.snapshot().titles == listOf("t0", "t2", "t3") && queue.snapshot().isPlaying }
+        assertEquals("t2", queue.snapshot().currentTrack?.title)
+        assertEquals(1, queue.snapshot().currentIndex)
+    }
+
+    @Test
+    fun removingThePlayingSongWhilePausedStartsNothing() = run {
+        queue.play(tracks(3), 0)
+        settled(3)
+        queue.togglePlayPause()
+        until { !queue.snapshot().isPlaying }
+        queue.removePlaying()
+        delay(150)
+        assertEquals(listOf("t1", "t2"), queue.snapshot().titles)
+        assertEquals("t1", queue.snapshot().currentTrack?.title, "left on the song that followed")
+        assertFalse(queue.snapshot().isPlaying, "removing a song never starts music by itself")
+    }
+
+    @Test
+    fun removingTheLastSongStopsAndLeavesTheQueueOnItsNewLastSong() = run {
+        queue.play(tracks(3), 2)
+        settled(3)
+        queue.removePlaying()
+        delay(150)
+        assertEquals(listOf("t0", "t1"), queue.snapshot().titles)
+        assertEquals("t1", queue.snapshot().currentTrack?.title)
+        assertFalse(queue.snapshot().isPlaying, "nothing follows it, so nothing plays")
+    }
+
+    @Test
+    fun removingThePlayingSongKeepsTheModes() = run {
+        queue.play(tracks(1), 0)
+        settled(1)
+        queue.setShuffle(true)
+        queue.setEndlessPlay(true)
+        queue.removePlaying()
+        val s = queue.snapshot()
+        assertTrue(s.queue.isEmpty())
+        assertTrue(s.shuffle && s.endlessPlay, "emptying the queue is not turning the modes off")
+    }
+
+    @Test
+    fun removingFromAnEmptyQueueDoesNothing() = run {
+        queue.removePlaying()
+        assertTrue(queue.snapshot().queue.isEmpty())
+    }
+
     @Test
     fun removingAndMovingOnlyTouchSongsAfterTheOneThatIsPlaying() = run {
         queue.play(tracks(5), 2)

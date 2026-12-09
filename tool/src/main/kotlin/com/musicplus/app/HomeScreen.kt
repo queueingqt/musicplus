@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.musicplus.app.data.AppGraph
 import com.musicplus.app.data.AppState
 import com.musicplus.app.data.PlaybackRepositoryHolder
+import com.musicplus.app.data.playbackRepository
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
@@ -108,6 +109,11 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                     MenuRow("Songs") { navigateTo(::SongsListScreen) }
                     MenuRow("Playlists") { navigateTo(::PlaylistListScreen) }
                     MenuRow("Favorites") { navigateTo(::FavoritesScreen) }
+                    // Turns endless play on and, with nothing queued, starts from a favorite or a random song; opens Now Playing once
+                    // there is a song for it to show.
+                    MenuRow("Endless play") {
+                        playbackRepository(activity, lightContext).startEndlessPlayAsync { navigateTo(::PlayerScreen) }
+                    }
                     MenuRow("Settings") { navigateTo(::SettingsScreen) }
                 }
             }

@@ -54,11 +54,15 @@ class EndlessPlayer(
     /** The state as it is now, to see whether what was chosen still fits. */
     private val snapshot: () -> PlaybackState,
     private val addToQueue: suspend (List<Track>) -> Unit,
+    /** What the play history knows of these songs (scoped ids): the popularity and "heard lately" signals [Suggestions] weighs. Songs never heard are simply absent. */
+    private val history: suspend (Collection<String>) -> Map<String, PlayStat> = { emptyMap() },
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    /** The calendar clock, for "how long ago" against the history's timestamps; [clockMs] is the steady one the backoff runs on. */
+    private val wallClockMs: () -> Long = { System.currentTimeMillis() },
     private val random: Random = Random.Default,
     private val gate: EndlessPlayGate = EndlessPlayGate(),
 ) {
-    /** What was added lately, so it is not suggested again at once even after it has left the queue. Newest last. */
+    /** What was added lately, so a song the person took out of the queue is not put straight back. Newest last. */
     private val recent = ArrayDeque<String>()
     private var wasOn = false
 
@@ -79,7 +83,9 @@ class EndlessPlayer(
         var added = 0
         try {
             val candidates = source.candidates(s.queue)
-            val picks = Suggestions.pick(candidates, s.queue, recent.toSet(), wanted, playable, random)
+            val stats = history(candidates.mapTo(HashSet()) { it.track.id })
+            // Not what is about to play or just played (the queue), nor what was added lately and may have been taken out on purpose.
+            val picks = Suggestions.pick(candidates, s.queue, EndlessPlay.alreadyThere(s) + recent, wanted, playable, stats, wallClockMs(), random)
             val now = snapshot()
             if (!now.endlessPlay || now.queue.lastOrNull()?.id != basedOn) {
                 gate.cancel() // the queue is not the one these were chosen for
@@ -109,6 +115,6 @@ class EndlessPlayer(
 
     private companion object {
         const val TAG = "EndlessPlayer"
-        const val REMEMBERED = 100
+        const val REMEMBERED = 30
     }
 }

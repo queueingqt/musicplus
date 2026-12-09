@@ -35,7 +35,10 @@ class QueueScreenViewModel(private val playback: PlaybackRepository) : LightView
     val state: StateFlow<PlaybackState> =
         playback.state.screenState(viewModelScope, playback.currentSnapshot())
 
-    fun removeFromQueue(index: Int) = viewModelScope.launch { playback.removeFromQueue(index) }
+    /** The playing song's own remove (it is what Clear queue leaves behind, with no other way out) is a different edit from removing an upcoming one. */
+    fun removeFromQueue(index: Int) = viewModelScope.launch {
+        if (index == state.value.currentIndex) playback.removePlayingFromQueue() else playback.removeFromQueue(index)
+    }
     fun moveQueueItemUp(index: Int) = viewModelScope.launch { playback.moveQueueItem(index, -1) }
     fun moveQueueItemDown(index: Int) = viewModelScope.launch { playback.moveQueueItem(index, 1) }
     fun clearQueue() = viewModelScope.launch { playback.clearQueue() }
@@ -134,12 +137,11 @@ class QueueScreen(private val sealedActivity: SealedLightActivity) :
                         QueueScreenRow(
                             track = track,
                             isCurrent = isCurrent,
-                            // Reorder/remove only make sense for upcoming tracks — same
-                            // rule PlaybackRepository itself enforces (removeFromQueue/
-                            // moveQueueItem both reject indices at or before current).
+                            // Reorder only makes sense for upcoming tracks (moveQueueItem rejects indices at or before current).
+                            // Remove also works on the playing song, or "Clear queue", which keeps it, would leave one that can never go.
                             canMoveUp = !isCurrent && i > state.currentIndex + 1,
                             canMoveDown = !isCurrent && i > state.currentIndex && i < state.queue.lastIndex,
-                            canRemove = !isCurrent && i > state.currentIndex,
+                            canRemove = i >= state.currentIndex,
                             onMoveUp = { viewModel.moveQueueItemUp(i) },
                             onMoveDown = { viewModel.moveQueueItemDown(i) },
                             onRemove = { viewModel.removeFromQueue(i) },

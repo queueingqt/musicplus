@@ -30,6 +30,8 @@ class EndlessPlayerTest {
         var asked = 0
         val added = mutableListOf<List<Track>>()
         var candidates: suspend (List<Track>) -> List<Candidate> = { emptyList() }
+        var stats: Map<String, PlayStat> = emptyMap()
+        var wall = 1_000_000_000L
         val player = EndlessPlayer(
             scope = scope,
             source = { asked++; candidates(it) },
@@ -39,7 +41,9 @@ class EndlessPlayerTest {
                 added += tracks
                 state.value = state.value.copy(queue = state.value.queue + tracks)
             },
+            history = { ids -> stats.filterKeys { it in ids } },
             clockMs = { now },
+            wallClockMs = { wall },
             random = Random(1),
         ).also { it.start(state) }
 
@@ -133,6 +137,15 @@ class EndlessPlayerTest {
         settle()
         withTimeout(2_000) { while (added.size < 2) delay(5) }
         assertTrue(added[1].none { it.id in first }, "second batch ${added[1].map { it.id }} repeats $first")
+    }
+
+    @Test
+    fun aSongHeardJustNowIsLeftToTheEndOfTheBatch() = rig(queueSize = 4, index = 3) {
+        candidates = { cands("a", "b", "c", "d", "e", "f") }
+        stats = mapOf("s:a" to PlayStat(40, wall - 60_000L)) // the most played, a minute ago
+        settle()
+        assertEquals(EndlessPlay.BATCH, added.single().size)
+        assertTrue("s:a" !in added.single().map { it.id }, "six candidates for five places: the one just heard is the one left out")
     }
 
     // ---- the library's candidates plus the server's ----

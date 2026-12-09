@@ -6,6 +6,10 @@ import com.musicplus.app.RepeatMode
 import com.musicplus.app.Track
 import com.musicplus.app.data.playback.AlbumArtHint
 import com.musicplus.app.data.playback.EndlessPlayer
+import com.musicplus.app.data.playback.HistorySink
+import com.musicplus.app.data.playback.PlayStat
+import com.musicplus.app.data.playback.SuggestionTier
+import com.musicplus.app.data.playback.Candidate
 import com.musicplus.app.data.playback.combinedSource
 import com.musicplus.app.data.playback.PlayReportSink
 import com.musicplus.app.data.playback.LightQueuePlayer
@@ -36,6 +40,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** How many of the most listened-to songs endless play considers, and how many ids one history lookup asks for (SQLite allows 999 variables). */
+private const val MOST_PLAYED_CANDIDATES = 30
+private const val HISTORY_LOOKUP_CHUNK = 500
+
 /** How long endless play waits for the server's own suggestions before it goes on with the library's alone. */
 private const val SERVER_SUGGESTIONS_WAIT_MS = 6_000L
 
@@ -60,6 +68,8 @@ class PlaybackRepository(
     private val appSettingsRepository: AppSettingsRepository,
     /** The connection type, for fetching and for the quality to ask for, and the one that orders and paces every fetch. */
     private val gate: FetchGate,
+    /** What has been listened to, and when: recorded as listens count, read by endless play. */
+    private val playHistoryDao: PlayHistoryDao,
 ) {
     // Process-lifetime, same reasoning as AppGraph's own appScope: this repository is itself a process-lifetime singleton (see
     // PlaybackRepositoryHolder), so nothing here needs a narrower scope tied to any particular screen's composition.
@@ -127,8 +137,9 @@ class PlaybackRepository(
     // Endless play: tops the queue up from the library as it runs low. When to, which songs and how to add them are EndlessPlayer's.
     private val endlessPlayer = EndlessPlayer(
         scope = scope,
+        history = { ids -> ids.chunked(HISTORY_LOOKUP_CHUNK).flatMap { playHistoryDao.getByIds(it) }.associate { it.songId to PlayStat(it.playCount, it.lastPlayedAt) } },
         source = combinedSource(
-            local = { libraryRepository.endlessCandidates(it) },
+            local = { libraryRepository.endlessCandidates(it) + mostPlayedCandidates(it) },
             remote = { libraryRepository.serverEndlessCandidates(it) },
             remoteWaitMs = SERVER_SUGGESTIONS_WAIT_MS,
         ),
@@ -136,6 +147,14 @@ class PlaybackRepository(
         snapshot = { playQueue.snapshot() },
         addToQueue = { playQueue.addToQueue(it) },
     ).also { it.start(state) }
+
+    /** The songs of the queue's server that have been listened to most, from the history: what the library's random sample would only hit by luck. */
+    private suspend fun mostPlayedCandidates(queue: List<Track>): List<Candidate> {
+        val serverId = queue.lastOrNull()?.id?.let(ServerScope::serverOf) ?: return emptyList()
+        val ids = playHistoryDao.mostPlayed(serverId, MOST_PLAYED_CANDIDATES)
+        if (ids.isEmpty()) return emptyList()
+        return libraryRepository.getTracksByIds(ids).map { Candidate(it, SuggestionTier.LOCAL) }
+    }
 
     /** The sleep timer's only effect: pause, and only if actually playing, so a timer firing after a manual pause stays paused. */
     private fun pauseForSleepTimer() {
@@ -149,6 +168,7 @@ class PlaybackRepository(
         sinks = listOf(
             ScrobbleSink(apiHolder, { libraryRepository.sameSongElsewhere(it) }, enabled = { appSettingsRepository.scrobblingEnabled.first() }),
             PlayReportSink(apiHolder),
+            HistorySink(playHistoryDao),
         ),
     ).also { it.start(state) }
 
@@ -199,6 +219,9 @@ class PlaybackRepository(
 
     fun clearQueue() = playQueue.clear()
     fun removeFromQueue(index: Int) = playQueue.removeAt(index)
+
+    /** See [PlayQueue.removePlaying]. */
+    fun removePlayingFromQueue() = playQueue.removePlaying()
     fun removeServerFromQueue(serverId: String) = playQueue.removeServer(serverId)
     fun moveQueueItem(index: Int, delta: Int) = playQueue.move(index, delta)
     fun updateTrackFavorite(trackId: String, isFavorite: Boolean) = playQueue.updateFavorite(trackId, isFavorite)
@@ -214,6 +237,30 @@ class PlaybackRepository(
     fun setShuffle(enabled: Boolean) = playQueue.setShuffle(enabled)
     fun setRepeatMode(mode: RepeatMode) = playQueue.setRepeatMode(mode)
     fun setEndlessPlay(enabled: Boolean) = playQueue.setEndlessPlay(enabled)
+
+    /**
+     * Home's "Endless play": turns it on, and when nothing is queued starts from a favorite (else any song) of the servers shown, so
+     * the person does not have to pick a first song. [onStarted] runs once there is a song for Now Playing to show (it would dismiss
+     * itself on an empty queue). With nothing to start from the person is told, and endless play is left as it was. A queue that is
+     * already there is left alone: clearing it never restarts music by itself, only this does, on purpose.
+     */
+    fun startEndlessPlayAsync(onStarted: () -> Unit) {
+        scope.launch {
+            playQueue.awaitQueueRestored()
+            if (playQueue.snapshot().queue.isEmpty()) {
+                val seed = libraryRepository.endlessSeeds().firstOrNull { TrackAvailability.isPlayable(it) }
+                if (seed == null) {
+                    NoteModal.show("Nothing to start from: the library is empty or its servers can't be reached")
+                    return@launch
+                }
+                playQueue.setEndlessPlay(true)
+                playQueue.playAsync(listOf(seed), 0)
+            } else {
+                playQueue.setEndlessPlay(true)
+            }
+            onStarted()
+        }
+    }
 
     /** How urgently [songId] is wanted right now, for [FetchGate]: see [PlayQueue.priorityForSong]. */
     fun priorityForSong(songId: String) = playQueue.priorityForSong(songId)
@@ -281,6 +328,7 @@ object PlaybackRepositoryHolder {
                 playbackStateRepository = graph.playbackStateRepository,
                 appSettingsRepository = graph.appSettingsRepository,
                 gate = graph.fetchGate,
+                playHistoryDao = graph.playHistoryDao,
             ).also { instance = it }
         }
 

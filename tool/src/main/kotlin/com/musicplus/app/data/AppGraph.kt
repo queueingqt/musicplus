@@ -41,6 +41,7 @@ object AppGraph {
         val connectivity: LightConnectivity,
         val streamCache: StreamCache,
         val fetchGate: FetchGate,
+        val playHistoryDao: PlayHistoryDao,
         /** What screens read of the warm state, handed to them rather than reached for: see [AppState]. */
         val appState: AppState,
     )
@@ -309,6 +310,7 @@ object AppGraph {
             connectivity = connectivity,
             streamCache = streamCache,
             fetchGate = fetchGate,
+            playHistoryDao = database.playHistoryDao(),
             appState = AppState.Default,
         )
     }
