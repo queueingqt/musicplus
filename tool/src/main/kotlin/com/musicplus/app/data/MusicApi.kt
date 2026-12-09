@@ -126,6 +126,9 @@ interface MusicApi : SongStreams, CoverArtSource {
 
     /** [artistId] and [artistName] are both given since Subsonic's `getTopSongs` is keyed by name and Jellyfin's equivalent by id. */
     suspend fun getTopSongs(artistId: String, artistName: String, count: Int = 20): List<ApiSong>
+
+    /** Songs the server finds similar to [songId] (scoped), best first; empty when it has none or does not offer this (see [Capability.SIMILAR_SONGS]). */
+    suspend fun getSimilarSongs(songId: String, count: Int = 20): List<ApiSong>
 }
 
 // --- Shared, already-scoped DTOs — the common shape both backends map their own wire format into. ---

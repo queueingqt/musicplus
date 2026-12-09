@@ -37,6 +37,7 @@ open class StubMusicApi(override val serverId: String = "srv") : MusicApi {
     override suspend fun getLyrics(songId: String): List<ApiLyricEntry> = unstubbed("getLyrics")
     override suspend fun getSimilarArtists(artistId: String, count: Int): List<ApiArtist> = unstubbed("getSimilarArtists")
     override suspend fun getTopSongs(artistId: String, artistName: String, count: Int): List<ApiSong> = unstubbed("getTopSongs")
+    override suspend fun getSimilarSongs(songId: String, count: Int): List<ApiSong> = unstubbed("getSimilarSongs")
 }
 
 /** An [ApiLookup] over a few fake servers, routing by the server an id is scoped to as the real one does. */

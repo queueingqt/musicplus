@@ -38,6 +38,8 @@ class SubsonicApi(
             Capability.LYRICS to Probe("getLyricsBySongId.view", listOf("id" to PROBE_ID)),
             // Changing a playlist that does not exist: a server that can write playlists refuses it as "not found".
             Capability.PLAYLIST_WRITE to Probe("updatePlaylist.view", listOf("playlistId" to PROBE_ID)),
+            // Similar songs to a song that does not exist: a server that offers it refuses it as "not found".
+            Capability.SIMILAR_SONGS to Probe("getSimilarSongs2.view", listOf("id" to PROBE_ID, "count" to "1")),
         )
     }
 
@@ -317,6 +319,12 @@ class SubsonicApi(
             "getTopSongs.view",
             listOf("artist" to artistName, "count" to count.toString()),
         ).topSongs?.song.orEmpty().map { it.scoped().toApi() }
+
+    /** `getSimilarSongs2.view`: what the server (Navidrome through Last.fm and its own data) finds similar to the song. Often empty on a small or untagged library. */
+    override suspend fun getSimilarSongs(songId: String, count: Int): List<ApiSong> =
+        learning(Capability.SIMILAR_SONGS) {
+            client.call("getSimilarSongs2.view", listOf("id" to native(songId), "count" to count.toString()))
+        }.similarSongs2?.song.orEmpty().map { it.scoped().toApi() }
 
     /**
      * `submission = false` is a "now playing" notification (fired once a track

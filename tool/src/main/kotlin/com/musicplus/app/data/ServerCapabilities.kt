@@ -33,6 +33,9 @@ enum class Capability {
 
     /** Changing a playlist on the server. */
     PLAYLIST_WRITE,
+
+    /** Songs the server itself finds similar to a song (endless play's best source). */
+    SIMILAR_SONGS,
 }
 
 /**
@@ -45,6 +48,7 @@ data class ServerCapabilities(
     val scrobble: Boolean? = null,
     val lyrics: Boolean? = null,
     val playlistWrite: Boolean? = null,
+    val similarSongs: Boolean? = null,
     val probedBy: String? = null,
 ) {
     operator fun get(capability: Capability): Boolean? = when (capability) {
@@ -52,6 +56,7 @@ data class ServerCapabilities(
         Capability.SCROBBLE -> scrobble
         Capability.LYRICS -> lyrics
         Capability.PLAYLIST_WRITE -> playlistWrite
+        Capability.SIMILAR_SONGS -> similarSongs
     }
 
     fun with(capability: Capability, value: Boolean?): ServerCapabilities = when (capability) {
@@ -59,6 +64,7 @@ data class ServerCapabilities(
         Capability.SCROBBLE -> copy(scrobble = value)
         Capability.LYRICS -> copy(lyrics = value)
         Capability.PLAYLIST_WRITE -> copy(playlistWrite = value)
+        Capability.SIMILAR_SONGS -> copy(similarSongs = value)
     }
 }
 

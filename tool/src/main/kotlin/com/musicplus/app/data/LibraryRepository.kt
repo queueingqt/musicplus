@@ -28,6 +28,11 @@ import kotlinx.coroutines.launch
 /** How long [LibraryRepository.searchStream] waits for one server's live answer before leaving that server with its cached matches. */
 private const val SEARCH_TIMEOUT_MS = 6_000L
 
+private const val SIMILAR_SONGS_WANTED = 20
+private const val SIMILAR_SONGS_ENOUGH = 10
+private const val SIMILAR_ARTISTS_WANTED = 3
+private const val TOP_SONGS_PER_ARTIST = 8
+
 /** What a search found. */
 data class SearchResults(val artists: List<Artist>, val albums: List<Album>, val tracks: List<Track>)
 
@@ -389,6 +394,35 @@ class LibraryRepository(
             trackDao.keepingLocalStars(api.getTopSongs(artistId, artistName).map { it.toTrackEntity() }, localStars()).map { it.toTrack(downloadsById[it.id]) }
         } catch (e: Exception) {
             AppLogger.e("LibraryRepository", "getTopSongs(\"$artistName\") failed", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * Endless play's candidates from the server of the queue's last song: what that server finds similar to the song (best), then the
+     * top songs of its similar artists. Nothing for a server that is off or unreachable, or that is known not to offer it; any failure
+     * is an empty answer, since the local candidates are always there. A request that is slow is cut off by the caller, not here.
+     */
+    suspend fun serverEndlessCandidates(queue: List<Track>): List<Candidate> {
+        val seed = queue.lastOrNull() ?: return emptyList()
+        val serverId = ServerScope.serverOf(seed.id) ?: return emptyList()
+        val standing = ServerStandingNow.current()
+        if (!standing.usable(serverId)) return emptyList()
+        val api = apiHolder.forId(seed.id) ?: return emptyList()
+        return try {
+            val downloads = downloadRepository.byId()
+            val stars = localStars()
+            suspend fun List<ApiSong>.asCandidates(tier: SuggestionTier) =
+                trackDao.keepingLocalStars(map { it.toTrackEntity() }, stars).map { Candidate(it.toTrack(downloads[it.id]), tier) }
+            val similar = if (standing.can(serverId, Capability.SIMILAR_SONGS)) api.getSimilarSongs(seed.id, SIMILAR_SONGS_WANTED).asCandidates(SuggestionTier.SIMILAR_SONGS) else emptyList()
+            // Enough from the server's own idea of similar: leave the artists alone (3 more requests).
+            if (similar.size >= SIMILAR_SONGS_ENOUGH) return similar
+            val artists = seed.artistId?.let { api.getSimilarArtists(it, SIMILAR_ARTISTS_WANTED) }.orEmpty()
+            similar + artists.flatMap { api.getTopSongs(it.id, it.name, TOP_SONGS_PER_ARTIST) }.asCandidates(SuggestionTier.SIMILAR_ARTISTS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e("LibraryRepository", "endless play: the server's suggestions failed", e)
             emptyList()
         }
     }

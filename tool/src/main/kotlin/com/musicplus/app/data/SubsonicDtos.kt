@@ -34,6 +34,7 @@ data class SubsonicResponse(
     val artistInfo2: SubsonicArtistInfo2? = null,
     // "Top songs" section (ArtistDetailScreen) — see [SubsonicTopSongs]'s doc.
     val topSongs: SubsonicTopSongs? = null,
+    val similarSongs2: SubsonicSimilarSongs? = null,
     // OpenSubsonic `getLyricsBySongId` (songLyrics extension) — absent entirely
     // (not merely an empty list) when the server has no lyrics data at all for a
     // track; confirmed directly against this project's real Navidrome instance
@@ -208,6 +209,12 @@ data class SubsonicPlaylistDetail(
 @Serializable
 data class SubsonicArtistInfo2(
     val similarArtist: List<SubsonicArtist> = emptyList(),
+)
+
+/** `getSimilarSongs2` response wrapper: the same flat single-list shape as [SubsonicTopSongs]. Request param is the song's `id`. */
+@Serializable
+data class SubsonicSimilarSongs(
+    val song: List<SubsonicSong> = emptyList(),
 )
 
 /**

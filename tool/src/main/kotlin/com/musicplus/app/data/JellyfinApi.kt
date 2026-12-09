@@ -38,6 +38,7 @@ class JellyfinApi(
         Capability.SCROBBLE to if (scrobbler == null) Support.NO else Support.YES,
         Capability.LYRICS to Support.YES,
         Capability.PLAYLIST_WRITE to Support.YES,
+        Capability.SIMILAR_SONGS to Support.YES,
     )
 
     private val ids = ScopedIds(serverId, "JellyfinApi")
@@ -323,6 +324,13 @@ class JellyfinApi(
                 "sortBy" to "PlayCount", "sortOrder" to "Descending", "limit" to count.toString(),
             ),
         ).map { it.toApiSong() }
+
+    /** Jellyfin's instant mix for a song: `GET /Items/{id}/InstantMix`, a list of songs like it. */
+    override suspend fun getSimilarSongs(songId: String, count: Int): List<ApiSong> =
+        client.get(
+            "/Items/${native(songId)}/InstantMix",
+            listOf("userId" to userId, "limit" to count.toString(), "fields" to DEFAULT_ITEM_FIELDS),
+        ) { it.body<JellyfinItemsResponse>() }.Items.filter { it.Id != native(songId) }.map { it.toApiSong() }
 
     // --- Playback-progress reporting. Deliberately not part of MusicApi — see its class doc for why this is not the
     // same thing as Subsonic's scrobble(), and [PlaybackRepository] for where these are actually called from

@@ -6,6 +6,9 @@ import com.musicplus.app.data.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -13,6 +16,26 @@ import kotlin.random.Random
 /** Where endless play's candidates come from: given the queue as it is, songs that could follow it. */
 fun interface SuggestionSource {
     suspend fun candidates(queue: List<Track>): List<Candidate>
+}
+
+/**
+ * The library's candidates always, plus the server's when it answers within [remoteWaitMs]: a slow or failing server costs at most that
+ * wait and never the local songs. The two are fetched at once.
+ */
+fun combinedSource(local: SuggestionSource, remote: SuggestionSource, remoteWaitMs: Long): SuggestionSource = SuggestionSource { queue ->
+    coroutineScope {
+        val server = async {
+            try {
+                withTimeoutOrNull(remoteWaitMs) { remote.candidates(queue) }.orEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("EndlessPlayer", "the server's suggestions failed", e)
+                emptyList()
+            }
+        }
+        local.candidates(queue) + server.await()
+    }
 }
 
 /**

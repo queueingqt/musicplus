@@ -6,6 +6,7 @@ import com.musicplus.app.RepeatMode
 import com.musicplus.app.Track
 import com.musicplus.app.data.playback.AlbumArtHint
 import com.musicplus.app.data.playback.EndlessPlayer
+import com.musicplus.app.data.playback.combinedSource
 import com.musicplus.app.data.playback.PlayReportSink
 import com.musicplus.app.data.playback.LightQueuePlayer
 import com.musicplus.app.data.playback.ListenReporting
@@ -34,6 +35,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** How long endless play waits for the server's own suggestions before it goes on with the library's alone. */
+private const val SERVER_SUGGESTIONS_WAIT_MS = 6_000L
 
 /**
  * What screens talk to for playback, and where the playback behaviours are wired to the queue: [PlayQueue] owns the queue and the one
@@ -123,7 +127,11 @@ class PlaybackRepository(
     // Endless play: tops the queue up from the library as it runs low. When to, which songs and how to add them are EndlessPlayer's.
     private val endlessPlayer = EndlessPlayer(
         scope = scope,
-        source = { libraryRepository.endlessCandidates(it) },
+        source = combinedSource(
+            local = { libraryRepository.endlessCandidates(it) },
+            remote = { libraryRepository.serverEndlessCandidates(it) },
+            remoteWaitMs = SERVER_SUGGESTIONS_WAIT_MS,
+        ),
         playable = { TrackAvailability.isPlayable(it) },
         snapshot = { playQueue.snapshot() },
         addToQueue = { playQueue.addToQueue(it) },

@@ -48,7 +48,7 @@ object AppGraph {
     @Volatile private var instance: Graph? = null
 
     /** Bump when the capability probes change, so every server is asked again on the next launch even within one app version. */
-    private const val CAPABILITY_PROBE_REVISION = 1
+    private const val CAPABILITY_PROBE_REVISION = 2
 
     // Process-lifetime, not tied to any screen's own viewModelScope — needed so
     // the settings mirrors keep being observed no matter which screen is

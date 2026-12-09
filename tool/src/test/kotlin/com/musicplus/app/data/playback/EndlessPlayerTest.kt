@@ -134,4 +134,29 @@ class EndlessPlayerTest {
         withTimeout(2_000) { while (added.size < 2) delay(5) }
         assertTrue(added[1].none { it.id in first }, "second batch ${added[1].map { it.id }} repeats $first")
     }
+
+    // ---- the library's candidates plus the server's ----
+
+    private fun source(vararg ids: String, tier: SuggestionTier) = SuggestionSource { ids.map { Candidate(track("s:$it"), tier) } }
+
+    @Test
+    fun bothSourcesAreCombinedWhenTheServerAnswers() = runBlocking<Unit> {
+        val got = combinedSource(source("a", "b", tier = SuggestionTier.LOCAL), source("c", tier = SuggestionTier.SIMILAR_SONGS), 1_000).candidates(emptyList())
+        assertEquals(listOf("s:a", "s:b", "s:c"), got.map { it.track.id })
+    }
+
+    @Test
+    fun aSlowServerCostsOnlyTheWaitAndNeverTheLocalSongs() = runBlocking<Unit> {
+        val slow = SuggestionSource { delay(5_000); listOf(Candidate(track("s:late"), SuggestionTier.SIMILAR_SONGS)) }
+        val started = System.nanoTime()
+        val got = combinedSource(source("a", tier = SuggestionTier.LOCAL), slow, 100).candidates(emptyList())
+        assertEquals(listOf("s:a"), got.map { it.track.id })
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000, "did not wait for the slow server")
+    }
+
+    @Test
+    fun aFailingServerLeavesTheLocalSongs() = runBlocking<Unit> {
+        val broken = SuggestionSource { error("server down") }
+        assertEquals(listOf("s:a"), combinedSource(source("a", tier = SuggestionTier.LOCAL), broken, 1_000).candidates(emptyList()).map { it.track.id })
+    }
 }
