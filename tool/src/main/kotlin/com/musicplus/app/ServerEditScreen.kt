@@ -253,6 +253,18 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                     )
                 }
 
+                if (kind == ServerKind.PLEX) {
+                    // Plex signs in by token: linked through plex.tv with a code (nothing typed here), or pasted for a server reached by address.
+                    LightText(
+                        text = "Link with plex.tv",
+                        variant = LightTextVariant.Copy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .lightClickable { navigateTo({ a -> PlexLinkScreen(a) }) { result -> viewModel.onPlexLinked(result) } }
+                            .padding(vertical = 1f.gridUnitsAsDp()),
+                    )
+                }
+
                 LightTextField(
                     label = "Name",
                     value = name,
@@ -283,15 +295,6 @@ class ServerEditScreen(activity: SealedLightActivity, private val serverId: Stri
                 )
 
                 if (kind == ServerKind.PLEX) {
-                    // Plex signs in by token: linked through plex.tv with a code (nothing typed here), or pasted for a server reached by address.
-                    LightText(
-                        text = "Link with plex.tv",
-                        variant = LightTextVariant.Copy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .lightClickable { navigateTo({ a -> PlexLinkScreen(a) }) { result -> viewModel.onPlexLinked(result) } }
-                            .padding(vertical = 1f.gridUnitsAsDp()),
-                    )
                     LightTextField(
                         label = "Token",
                         value = if (plexToken.isBlank()) "" else "•".repeat(minOf(plexToken.length, 20)),
