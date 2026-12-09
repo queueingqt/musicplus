@@ -72,11 +72,17 @@ class LibraryRepository(
     /** Runs every refresh below; shared with [PlaylistRepository]. */
     private val serverRefresh: ServerRefresh,
 ) {
+    /**
+     * The servers shown, and the phone itself: music dropped onto the phone with the Tool Manager ([PhoneMusic]) is listed with every server's
+     * and is never switched off with one. Only for what is read from the database; the refreshes below still go to real servers only.
+     */
+    private val withPhone: Flow<List<String>> = shownServerIds.map { it + ServerScope.PHONE }
+
     fun observeArtists(): Flow<List<Artist>> =
-        shownServerIds.flatMapLatest { artistDao.observeAll(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::artists)
+        withPhone.flatMapLatest { artistDao.observeAll(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::artists)
 
     fun observeAlbums(): Flow<List<Album>> =
-        shownServerIds.flatMapLatest { albumDao.observeAll(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::albums)
+        withPhone.flatMapLatest { albumDao.observeAll(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::albums)
 
     fun observeAlbumsByArtist(artistId: String): Flow<List<Album>> =
         albumDao.observeByArtist(artistId).map { it.map { entity -> entity.toDomain() } }
@@ -88,13 +94,13 @@ class LibraryRepository(
         }
 
     fun observeFavoriteArtists(): Flow<List<Artist>> =
-        shownServerIds.flatMapLatest { artistDao.observeFavorites(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::favoriteArtists)
+        withPhone.flatMapLatest { artistDao.observeFavorites(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::favoriteArtists)
 
     fun observeFavoriteAlbums(): Flow<List<Album>> =
-        shownServerIds.flatMapLatest { albumDao.observeFavorites(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::favoriteAlbums)
+        withPhone.flatMapLatest { albumDao.observeFavorites(it).retryOnTransientDbError() }.map { it.map { entity -> entity.toDomain() } }.labelledBy(ServerLabels::favoriteAlbums)
 
     fun observeFavoriteTracks(): Flow<List<Track>> =
-        combine(shownServerIds.flatMapLatest { trackDao.observeFavorites(it).retryOnTransientDbError() }, downloadRepository.observeAll()) { entities, downloads ->
+        combine(withPhone.flatMapLatest { trackDao.observeFavorites(it).retryOnTransientDbError() }, downloadRepository.observeAll()) { entities, downloads ->
             val byId = downloads.associateBy { it.songId }
             entities.map { it.toTrack(byId[it.id]) }
         }.labelledBy(ServerLabels::favoriteTracks)
@@ -106,7 +112,7 @@ class LibraryRepository(
      * complete rather than just whatever happened to already be cached.
      */
     fun observeAllTracks(): Flow<List<Track>> =
-        combine(shownServerIds.flatMapLatest { trackDao.observeAll(it).retryOnTransientDbError() }, downloadRepository.observeAll()) { entities, downloads ->
+        combine(withPhone.flatMapLatest { trackDao.observeAll(it).retryOnTransientDbError() }, downloadRepository.observeAll()) { entities, downloads ->
             val byId = downloads.associateBy { it.songId }
             entities.map { it.toTrack(byId[it.id]) }
         }.labelledBy(ServerLabels::tracks)
@@ -312,9 +318,9 @@ class LibraryRepository(
             // Interleaved by rank, each server's best match first, so no server's results sit below another's whole page.
             return labelled(
                 SearchResults(
-                    interleave(servers.map { id -> pick(id, { it.artists }, local.artists) { ServerScope.serverOf(it.id) } }),
-                    interleave(servers.map { id -> pick(id, { it.albums }, local.albums) { ServerScope.serverOf(it.id) } }),
-                    interleave(servers.map { id -> pick(id, { it.tracks }, local.tracks) { ServerScope.serverOf(it.id) } }),
+                    interleave((servers + ServerScope.PHONE).map { id -> pick(id, { it.artists }, local.artists) { ServerScope.serverOf(it.id) } }),
+                    interleave((servers + ServerScope.PHONE).map { id -> pick(id, { it.albums }, local.albums) { ServerScope.serverOf(it.id) } }),
+                    interleave((servers + ServerScope.PHONE).map { id -> pick(id, { it.tracks }, local.tracks) { ServerScope.serverOf(it.id) } }),
                 ),
             )
         }
@@ -357,7 +363,7 @@ class LibraryRepository(
     }
 
     private suspend fun searchLocal(query: String): SearchResults {
-        val servers = shownServerIds.first()
+        val servers = withPhone.first()
         val downloadsById = downloadRepository.byId()
         return SearchResults(
             artistDao.search(query, servers).map { it.toDomain() },
@@ -423,7 +429,7 @@ class LibraryRepository(
      * from the servers shown. The caller takes the first that can be played now, so a server that is down does not stall the start.
      */
     suspend fun endlessSeeds(): List<Track> {
-        val servers = shownServerIds.first()
+        val servers = withPhone.first()
         if (servers.isEmpty()) return emptyList()
         val downloads = downloadRepository.byId()
         return (trackDao.randomStarredIn(servers, SEED_CHOICES) + trackDao.randomIn(servers, SEED_CHOICES)).map { it.toTrack(downloads[it.id]) }

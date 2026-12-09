@@ -425,6 +425,79 @@ interface PlayHistoryDao {
     suspend fun deleteAll()
 }
 
+/** The phone's own music ([PhoneMusic]): reading what is there, and changing it all at once. */
+@Dao
+interface PhoneLibraryDao {
+    @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = '${ServerScope.PHONE}'")
+    suspend fun tracks(): List<TrackEntity>
+
+    @Query("SELECT * FROM albums WHERE ${ServerScope.SQL_SERVER_OF_ID} = '${ServerScope.PHONE}'")
+    suspend fun albums(): List<AlbumEntity>
+
+    @Query("SELECT * FROM artists WHERE ${ServerScope.SQL_SERVER_OF_ID} = '${ServerScope.PHONE}'")
+    suspend fun artists(): List<ArtistEntity>
+
+    @Query("SELECT * FROM downloads WHERE ${ServerScope.SQL_SERVER_OF_SONG_ID} = '${ServerScope.PHONE}'")
+    suspend fun downloads(): List<DownloadEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTracks(rows: List<TrackEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAlbums(rows: List<AlbumEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertArtists(rows: List<ArtistEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDownloads(rows: List<DownloadEntity>)
+
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteTracks(ids: List<String>)
+
+    @Query("DELETE FROM albums WHERE id IN (:ids)")
+    suspend fun deleteAlbums(ids: List<String>)
+
+    @Query("DELETE FROM artists WHERE id IN (:ids)")
+    suspend fun deleteArtists(ids: List<String>)
+
+    @Query("DELETE FROM downloads WHERE songId IN (:ids)")
+    suspend fun deleteDownloads(ids: List<String>)
+
+    @Query("DELETE FROM play_history WHERE songId IN (:ids)")
+    suspend fun deletePlayHistory(ids: List<String>)
+
+    @Query("DELETE FROM playlist_tracks WHERE songId IN (:ids)")
+    suspend fun deletePlaylistEntries(ids: List<String>)
+
+    @Query(
+        "UPDATE playlists SET " +
+            "songCount = (SELECT COUNT(*) FROM playlist_tracks WHERE playlist_tracks.playlistId = playlists.id), " +
+            "durationSec = COALESCE((SELECT SUM(tracks.durationSec) FROM playlist_tracks JOIN tracks ON tracks.id = playlist_tracks.songId " +
+            "WHERE playlist_tracks.playlistId = playlists.id), 0) " +
+            "WHERE ${ServerScope.SQL_ID_IS_PHONE}",
+    )
+    suspend fun recountPhonePlaylists()
+
+    /** One transaction, so a list never sees songs without their album or an album without its songs. Removals are chunked under SQLite's variable limit. */
+    @Transaction
+    suspend fun apply(plan: PhoneMusic.Plan) {
+        upsertArtists(plan.artists)
+        upsertAlbums(plan.albums)
+        upsertTracks(plan.tracks)
+        upsertDownloads(plan.downloads)
+        for (ids in plan.removedTrackIds.chunked(500)) {
+            deleteTracks(ids)
+            deletePlayHistory(ids)
+            deletePlaylistEntries(ids)
+        }
+        for (ids in plan.removedDownloadIds.chunked(500)) deleteDownloads(ids)
+        for (ids in plan.removedAlbumIds.chunked(500)) deleteAlbums(ids)
+        for (ids in plan.removedArtistIds.chunked(500)) deleteArtists(ids)
+        if (plan.removedTrackIds.isNotEmpty()) recountPhonePlaylists()
+    }
+}
+
 @Dao
 interface ServerCleanupDao {
     /**

@@ -26,9 +26,11 @@ import java.util.concurrent.ConcurrentHashMap
 class AlbumArtRepository(
     apiHolder: ApiLookup,
     filesDir: File,
+    /** Where the pictures of the phone's own music come from ([PhoneArtSource]); without it they have none. */
+    phoneArt: CoverArtSource? = null,
     private val store: CoverArtStore = CoverArtStore(
         dir = File(filesDir, CoverArtStore.DIR_NAME),
-        sourceFor = { apiHolder.forId(it) },
+        sourceFor = { if (ServerScope.isPhone(it)) phoneArt else apiHolder.forId(it) },
         serverUnreachable = { it in ServerStandingNow.current().unreachable },
     ),
 ) : KeptFiles {

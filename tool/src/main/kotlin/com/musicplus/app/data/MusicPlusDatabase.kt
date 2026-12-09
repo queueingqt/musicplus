@@ -85,6 +85,7 @@ abstract class MusicPlusDatabase : RoomDatabase() {
     abstract fun pendingMutationDao(): PendingMutationDao
     abstract fun serverCleanupDao(): ServerCleanupDao
     abstract fun playHistoryDao(): PlayHistoryDao
+    abstract fun phoneLibraryDao(): PhoneLibraryDao
 
     companion object {
         // Read verbatim off a real build's generated MusicPlusDatabase_Impl.kt

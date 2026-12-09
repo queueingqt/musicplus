@@ -12,9 +12,10 @@ versionName   = "0.9.0"
 permissions   = ["android.permission.INTERNET"]
 
 # detached-audio: background/locked-screen playback via LightAudioPlayback.Detached.
+# tool-manager-provider: lets Light's Tool Manager (the browser dashboard, over USB) put music files in the app's "music" folder.
 # cleartext-http: the user's own Navidrome/Subsonic server is usually plain http:// on
 # their LAN or tailnet, which Android blocks by default.
-capabilities  = ["detached-audio", "cleartext-http"]
+capabilities  = ["detached-audio", "cleartext-http", "tool-manager-provider"]
 
 orientation   = "portrait"
 

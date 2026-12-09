@@ -193,7 +193,21 @@ object AppGraph {
         val albumArtRepository = AlbumArtRepository(
             apiHolder = apiHolder,
             filesDir = lightContext.filesDir,
+            phoneArt = PhoneArtSource(database.downloadDao()),
         )
+        // The phone's own music: whatever the Tool Manager put in the shared music folder. Scanned now and whenever the dashboard changes it.
+        val phoneMusic = PhoneMusic(File(lightContext.filesDir, PHONE_MUSIC_DIR), database.phoneLibraryDao(), RetrieverTagReader)
+        PhoneMusicHub.current = phoneMusic
+        appScope.launch {
+            try {
+                val result = phoneMusic.scan()
+                AppLogger.d("PhoneMusic", "scan at start: ${result.songs} songs, ${result.added} added, ${result.removed} removed")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("PhoneMusic", "scan at start failed", e)
+            }
+        }
         val lyricsStore = LyricsStore(File(lightContext.filesDir, LyricsStore.DIR_NAME))
         val lyricsRepository = LyricsRepository(
             apiHolder = apiHolder,

@@ -56,6 +56,8 @@ class MediaIntegrity(
         var checked = 0
         var requeued = 0
         for (download in downloadDao.getByStatus(DownloadStatus.COMPLETE)) {
+            // A song dropped onto the phone has no server to compare with, and its file is the person's own: never touched here.
+            if (ServerScope.isPhone(download.songId)) continue
             val file = download.localFilePath?.let { File(it) }
             val track = trackDao.getById(download.songId) ?: continue
             if (file == null || !file.isFile) {
