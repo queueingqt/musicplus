@@ -50,14 +50,19 @@ class QueueEditsTest {
     }
 
     @Test
-    fun anUpcomingSongMovesWithinTheUpcomingOnes() {
+    fun anySongButThePlayingOneMovesAndTheNeighboursSwapPastIt() {
         assertEquals(listOf("s:a", "s:b", "s:d", "s:c", "s:e"), QueueEdits.move(abcde, playing = 1, index = 2, delta = 1)!!.queue.ids())
-        assertNull(QueueEdits.move(abcde, playing = 2, index = 3, delta = -1), "it would land on the playing song")
+        assertEquals(listOf("s:b", "s:a", "s:c", "s:d", "s:e"), QueueEdits.move(abcde, playing = 3, index = 0, delta = 1)!!.queue.ids(), "played songs reorder too")
+        // Playing "c" (2): the song before it moves down past it, and "c" is now at index 1, still the one playing.
+        val down = QueueEdits.move(abcde, playing = 2, index = 1, delta = 1)!!
+        assertEquals(listOf("s:a", "s:c", "s:b", "s:d", "s:e"), down.queue.ids())
+        assertEquals(1, down.playingIndex)
+        // And the song after it moves up past it.
+        val up = QueueEdits.move(abcde, playing = 2, index = 3, delta = -1)!!
+        assertEquals(listOf("s:a", "s:b", "s:d", "s:c", "s:e"), up.queue.ids())
+        assertEquals(3, up.playingIndex)
         assertNull(QueueEdits.move(abcde, playing = 2, index = 2, delta = 1), "the playing song is not moved")
         assertNull(QueueEdits.move(abcde, playing = 0, index = 4, delta = 1), "off the end")
-        assertEquals(listOf("s:b", "s:a", "s:c", "s:d", "s:e"), QueueEdits.move(abcde, playing = 3, index = 0, delta = 1)!!.queue.ids(), "played songs reorder too")
-        assertNull(QueueEdits.move(abcde, playing = 2, index = 1, delta = 1), "a played song does not move onto the playing one")
-        assertNull(QueueEdits.move(abcde, playing = 2, index = 3, delta = -1), "nor an upcoming one")
     }
 
     @Test

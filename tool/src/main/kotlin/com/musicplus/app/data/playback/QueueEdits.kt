@@ -56,10 +56,11 @@ object QueueEdits {
     fun move(queue: List<Track>, playing: Int, index: Int, delta: Int): QueueEdit? {
         val target = index + delta
         if (index !in queue.indices || target !in queue.indices) return null
-        // Songs on either side of the playing one can be reordered among themselves, the played ones too; moving one across it (or the
-        // playing song itself) would be a skip, not an edit.
-        if (index == playing || target == playing || (index < playing) != (target < playing)) return null
-        return QueueEdit.of(queue, queue.indices.toMutableList().also { it.add(target, it.removeAt(index)) })
+        // Any song but the playing one, played or upcoming, moves a slot. A neighbour of the playing song swaps past it: the playing song
+        // keeps playing and just changes index (the order says where it went), so this is not a skip.
+        if (index == playing) return null
+        val order = queue.indices.toMutableList().also { it.add(target, it.removeAt(index)) }
+        return QueueEdit.of(queue, order, playingIndex = order.indexOf(playing))
     }
 
     /** What turning shuffle on does: the playing song first, everything else (already-played songs included) reshuffled behind it, and the order to remember so it can be undone. */

@@ -166,6 +166,9 @@ private fun MenuRow(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .lightClickable(onClick = onClick)
-            .padding(vertical = 1f.gridUnitsAsDp(), horizontal = 1f.gridUnitsAsDp()),
+            .padding(vertical = MENU_ROW_VERTICAL_PADDING.gridUnitsAsDp(), horizontal = 1f.gridUnitsAsDp()),
     )
 }
+
+/** Tighter than a list row's 1 unit so all six entries fit above the mini player without scrolling (1 unit left the last one cut off on the phone). */
+private const val MENU_ROW_VERTICAL_PADDING = 0.8f

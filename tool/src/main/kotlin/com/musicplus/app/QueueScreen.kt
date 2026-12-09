@@ -137,10 +137,10 @@ class QueueScreen(private val sealedActivity: SealedLightActivity) :
                         QueueScreenRow(
                             track = track,
                             isCurrent = isCurrent,
-                            // Played and upcoming songs each reorder among themselves; nothing moves across the playing song (QueueEdits.move).
+                            // Every song but the playing one moves; the neighbours of the playing song swap past it (QueueEdits.move).
                             // Remove also works on the playing song, or "Clear queue", which keeps it, would leave one that can never go.
-                            canMoveUp = !isCurrent && i > 0 && i - 1 != state.currentIndex,
-                            canMoveDown = !isCurrent && i + 1 <= state.queue.lastIndex && i + 1 != state.currentIndex,
+                            canMoveUp = !isCurrent && i > 0,
+                            canMoveDown = !isCurrent && i < state.queue.lastIndex,
                             canRemove = i >= state.currentIndex,
                             onMoveUp = { viewModel.moveQueueItemUp(i) },
                             onMoveDown = { viewModel.moveQueueItemDown(i) },

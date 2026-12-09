@@ -473,17 +473,19 @@ class PlayQueueTest {
     }
 
     @Test
-    fun removingAndMovingOnlyTouchSongsAfterTheOneThatIsPlaying() = run {
+    fun theSongsNextToThePlayingOneSwapPastItWhichKeepsPlaying() = run {
         queue.play(tracks(5), 2)
         settled(5)
-        val swaps = player.swaps.size
-        queue.removeAt(2)
-        queue.removeAt(1)
-        queue.move(1, 1)
-        queue.move(3, -1) // 3 -> 2, which is the playing song
-        delay(100)
-        assertEquals(swaps, player.swaps.size)
+        queue.removeAt(2) // the playing song: not removable this way
+        queue.removeAt(1) // already played
+        queue.move(2, 1) // the playing song itself: not moved
         assertEquals(tracks(5).map { it.title }, queue.snapshot().titles)
+        queue.move(1, 1) // t1 swaps past the playing t2
+        until { queue.snapshot().titles == listOf("t0", "t2", "t1", "t3", "t4") }
+        delay(60)
+        assertEquals("t2", queue.snapshot().currentTrack?.title, "the same song is still the one playing")
+        assertEquals(1, queue.snapshot().currentIndex)
+        assertEquals(queue.snapshot().titles, player.heldTitles)
     }
 
     @Test
