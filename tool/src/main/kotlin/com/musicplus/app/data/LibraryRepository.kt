@@ -8,6 +8,7 @@ import com.musicplus.app.Track
 import com.musicplus.app.WriteOutcome
 import com.musicplus.app.data.ServerLabels.labelledBy
 import com.musicplus.app.data.playback.Candidate
+import com.musicplus.app.data.playback.EndlessPlay
 import com.musicplus.app.data.playback.SuggestionTier
 import com.musicplus.app.data.playback.Suggestions
 import com.thelightphone.sdk.LightConnectivity
@@ -130,7 +131,7 @@ class LibraryRepository(
      */
     suspend fun endlessCandidates(queue: List<Track>): List<Candidate> {
         val seeds = queue.takeLast(Suggestions.TASTE_WINDOW)
-        val serverId = seeds.lastOrNull()?.id?.let(ServerScope::serverOf) ?: return emptyList()
+        val serverId = EndlessPlay.sourceServer(seeds.mapNotNull { ServerScope.serverOf(it.id) }, ServerStandingNow.current()) ?: return emptyList()
         val downloads = downloadRepository.byId()
         fun List<TrackEntity>.asCandidates(taste: Boolean = false) = map { Candidate(it.toTrack(downloads[it.id]), SuggestionTier.LOCAL, taste) }
         val artists = seeds.mapNotNull { it.artistName }.distinct()

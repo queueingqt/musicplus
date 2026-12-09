@@ -24,6 +24,19 @@ object EndlessPlay {
     fun alreadyThere(s: PlaybackState): Set<String> =
         s.queue.drop((s.currentIndex - RECENTLY_PLAYED_WINDOW).coerceAtLeast(0)).mapTo(HashSet()) { it.id }
 
+    /**
+     * Which server the library's suggestions are drawn from. The server of the last song when it answers (ids never cross servers
+     * within one query, and the music stays of a kind); otherwise the server of the latest song in [seedServerIds] (oldest first)
+     * whose server does, and otherwise any server that is on and reachable. A queue stranded on a server that is off, gone or
+     * unreachable would otherwise be offered only that server's songs, none of which can play. Null when no server answers.
+     */
+    fun sourceServer(seedServerIds: List<String>, standing: com.musicplus.app.data.ServerStanding): String? {
+        val last = seedServerIds.lastOrNull() ?: return null
+        if (standing.usable(last)) return last
+        return seedServerIds.asReversed().firstOrNull { standing.usable(it) }
+            ?: standing.servers.map { it.id }.firstOrNull { standing.usable(it) }
+    }
+
     /** How many songs to ask for now: [BATCH], or 0 when endless play is off, nothing is playing, or enough is still ahead. */
     fun wanted(s: PlaybackState, playable: (Track) -> Boolean): Int {
         // Only while playing: a restored queue that has not been started, or one that is paused, is not the person's to grow behind their back.

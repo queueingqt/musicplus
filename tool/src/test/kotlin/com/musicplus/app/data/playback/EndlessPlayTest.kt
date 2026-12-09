@@ -279,4 +279,27 @@ class EndlessPlayTest {
     private companion object {
         const val DAY = 24 * 3_600_000L
     }
+
+    private fun standing(on: Set<String>, down: Set<String> = emptySet(), vararg all: String) = com.musicplus.app.data.ServerStanding(
+        servers = all.map { com.musicplus.app.data.ServerProfile(id = it, name = it, baseUrl = "http://$it", username = "u", password = "p") },
+        enabled = on,
+        unreachable = down,
+    )
+
+    @Test
+    fun suggestionsComeFromTheLastSongsServerWhileItAnswers() {
+        val st = standing(setOf("a", "b"), emptySet(), "a", "b")
+        assertEquals("b", EndlessPlay.sourceServer(listOf("a", "b"), st))
+    }
+
+    @Test
+    fun aQueueStrandedOnADeadServerIsOfferedASongOfAServerThatAnswers() {
+        // The last song's server is off, an earlier song's is fine: that one.
+        assertEquals("a", EndlessPlay.sourceServer(listOf("a", "b"), standing(setOf("a"), emptySet(), "a", "b")))
+        // Every song's server is off or unreachable, a third server is up: that one.
+        assertEquals("c", EndlessPlay.sourceServer(listOf("a", "b"), standing(setOf("b", "c"), setOf("b"), "a", "b", "c")))
+        // Nothing answers: nothing to offer.
+        assertEquals(null, EndlessPlay.sourceServer(listOf("a"), standing(emptySet(), emptySet(), "a", "b")))
+        assertEquals(null, EndlessPlay.sourceServer(emptyList(), standing(setOf("a"), emptySet(), "a")))
+    }
 }
