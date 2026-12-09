@@ -195,6 +195,7 @@ class PlaybackRepository(
     fun jumpToAsync(index: Int) = playQueue.jumpToAsync(index)
     fun setShuffle(enabled: Boolean) = playQueue.setShuffle(enabled)
     fun setRepeatMode(mode: RepeatMode) = playQueue.setRepeatMode(mode)
+    fun setEndlessPlay(enabled: Boolean) = playQueue.setEndlessPlay(enabled)
 
     /** How urgently [songId] is wanted right now, for [FetchGate]: see [PlayQueue.priorityForSong]. */
     fun priorityForSong(songId: String) = playQueue.priorityForSong(songId)

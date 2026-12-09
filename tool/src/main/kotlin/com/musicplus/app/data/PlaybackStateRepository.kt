@@ -26,6 +26,7 @@ class PlaybackStateRepository(private val dataStore: DataStore<Preferences>) {
         val POSITION_MS = longPreferencesKey("playback_position_ms")
         val SHUFFLE = booleanPreferencesKey("playback_shuffle")
         val REPEAT_MODE = stringPreferencesKey("playback_repeat_mode")
+        val ENDLESS_PLAY = booleanPreferencesKey("playback_endless_play")
 
         /** No longer saved (#77: a saved hint cannot say which song it was for); removed from what earlier versions left behind. */
         val LEGACY_ALBUM_ART_URL = stringPreferencesKey("playback_album_art_url")
@@ -36,6 +37,7 @@ class PlaybackStateRepository(private val dataStore: DataStore<Preferences>) {
         val positionMs: Long,
         val shuffle: Boolean,
         val repeatMode: RepeatMode,
+        val endlessPlay: Boolean = false,
     )
 
     suspend fun read(): Saved {
@@ -48,6 +50,7 @@ class PlaybackStateRepository(private val dataStore: DataStore<Preferences>) {
             // throwing — a bad resume value should never be the reason playback
             // itself fails to restore.
             repeatMode = prefs[Keys.REPEAT_MODE]?.let { name -> runCatching { RepeatMode.valueOf(name) }.getOrNull() } ?: RepeatMode.OFF,
+            endlessPlay = prefs[Keys.ENDLESS_PLAY] ?: false,
         )
     }
 
@@ -57,6 +60,7 @@ class PlaybackStateRepository(private val dataStore: DataStore<Preferences>) {
             prefs[Keys.POSITION_MS] = saved.positionMs
             prefs[Keys.SHUFFLE] = saved.shuffle
             prefs[Keys.REPEAT_MODE] = saved.repeatMode.name
+            prefs[Keys.ENDLESS_PLAY] = saved.endlessPlay
             prefs.remove(Keys.LEGACY_ALBUM_ART_URL)
         }
     }
@@ -68,6 +72,7 @@ class PlaybackStateRepository(private val dataStore: DataStore<Preferences>) {
             prefs.remove(Keys.POSITION_MS)
             prefs.remove(Keys.SHUFFLE)
             prefs.remove(Keys.REPEAT_MODE)
+            prefs.remove(Keys.ENDLESS_PLAY)
             prefs.remove(Keys.LEGACY_ALBUM_ART_URL)
         }
     }

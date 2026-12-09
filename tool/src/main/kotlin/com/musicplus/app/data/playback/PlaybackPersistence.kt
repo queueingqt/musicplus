@@ -21,6 +21,7 @@ data class RestoredPlayback(
     val positionMs: Long,
     val shuffle: Boolean,
     val repeatMode: RepeatMode,
+    val endlessPlay: Boolean = false,
 )
 
 /**
@@ -99,7 +100,13 @@ class PlaybackPersistence(
                 index = saved.currentIndex.coerceIn(0, tracks.lastIndex),
                 positionMs = saved.positionMs,
                 shuffle = saved.shuffle,
-                repeatMode = if (saved.shuffle && saved.repeatMode == RepeatMode.REPEAT_TRACK) RepeatMode.OFF else saved.repeatMode,
+                // Repeat-one loses to shuffle, and any repeat loses to endless play (a combination saved before they were exclusive).
+                repeatMode = when {
+                    saved.endlessPlay -> RepeatMode.OFF
+                    saved.shuffle && saved.repeatMode == RepeatMode.REPEAT_TRACK -> RepeatMode.OFF
+                    else -> saved.repeatMode
+                },
+                endlessPlay = saved.endlessPlay,
             )
         }
     }

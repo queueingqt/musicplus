@@ -13,8 +13,8 @@ class PlaybackPersistenceTest {
         durationSec = 100, coverArtId = null, isFavorite = false, downloadStatus = null, localFilePath = null,
     )
 
-    private fun saved(index: Int = 0, shuffle: Boolean = false, repeat: RepeatMode = RepeatMode.OFF) =
-        Saved(currentIndex = index, positionMs = 42_000, shuffle = shuffle, repeatMode = repeat)
+    private fun saved(index: Int = 0, shuffle: Boolean = false, repeat: RepeatMode = RepeatMode.OFF, endless: Boolean = false) =
+        Saved(currentIndex = index, positionMs = 42_000, shuffle = shuffle, repeatMode = repeat, endlessPlay = endless)
 
     private fun restore(ids: List<String>, known: List<String>, saved: Saved) =
         PlaybackPersistence.restoredFrom(ids, known.associateWith(::track), saved)
@@ -54,5 +54,13 @@ class PlaybackPersistenceTest {
     fun theResumePositionComesBack() {
         val r = restore(listOf("a"), listOf("a"), saved())!!
         assertEquals(42_000, r.positionMs)
+    }
+
+    @Test
+    fun endlessPlayComesBackAndWinsOverAnySavedRepeat() {
+        val r = restore(listOf("a"), listOf("a"), saved(repeat = RepeatMode.REPEAT_QUEUE, endless = true))!!
+        assertEquals(true, r.endlessPlay)
+        assertEquals(RepeatMode.OFF, r.repeatMode)
+        assertEquals(false, restore(listOf("a"), listOf("a"), saved())!!.endlessPlay)
     }
 }

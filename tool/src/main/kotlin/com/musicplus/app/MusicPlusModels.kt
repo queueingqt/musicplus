@@ -114,6 +114,8 @@ data class PlaybackState(
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    /** Endless play: the queue is topped up with suggested songs as it runs low. Exclusive with repeat, which only wraps at an end that endless play never reaches. */
+    val endlessPlay: Boolean = false,
     /** Surfaced from LightAudioPlayer.error — was previously dropped entirely, making a real playback failure indistinguishable from "still loading" in the UI. */
     val errorMessage: String? = null,
     /**

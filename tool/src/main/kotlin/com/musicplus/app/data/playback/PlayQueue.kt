@@ -89,6 +89,7 @@ internal data class Session(
     val streaming: Set<String> = emptySet(),
     val shuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val endlessPlay: Boolean = false,
     /** Why the last attempt to get a song, or the rest of the queue, ready failed: the player never got anything to fail on. */
     val loadError: String? = null,
 )
@@ -136,6 +137,7 @@ internal fun project(s: Session, p: PlayerReading): PlaybackState {
         durationMs = (if (resolved.isPending) 0L else p.durationMs).takeIf { it > 0L } ?: ((track?.durationSec ?: 0) * 1000L),
         shuffle = s.shuffle,
         repeatMode = s.repeatMode,
+        endlessPlay = s.endlessPlay,
         // A real playback failure (bad stream URL, auth, unsupported format) used to look the same as "still loading".
         errorMessage = p.error?.let { "${it.kind}: ${it.diagnostic}" } ?: s.loadError,
         isLoading = s.loading && !shownPlaying,
@@ -770,8 +772,16 @@ class PlayQueue(
     /** Repeat-one and shuffle are mutually exclusive: switching into repeat-one turns shuffle off and restores the queue's order. */
     fun setRepeatMode(mode: RepeatMode) {
         val turnsShuffleOff = mode == RepeatMode.REPEAT_TRACK && session.value.shuffle
-        session.update { it.copy(repeatMode = mode, shuffle = if (turnsShuffleOff) false else it.shuffle) }
+        // Endless play never reaches the end repeat-all wraps at, and repeat-one never leaves the song: choosing a repeat mode is choosing not to be endless.
+        session.update { it.copy(repeatMode = mode, shuffle = if (turnsShuffleOff) false else it.shuffle, endlessPlay = it.endlessPlay && mode == RepeatMode.OFF) }
         if (turnsShuffleOff) applyShuffle(false)
+        checkpoint()
+    }
+
+    /** Endless play and repeat are exclusive: switching it on turns repeat off (shuffle may stay). The songs it adds are [addToQueue]'s business, see [EndlessPlay]. */
+    fun setEndlessPlay(enabled: Boolean) {
+        if (session.value.endlessPlay == enabled) return
+        session.update { it.copy(endlessPlay = enabled, repeatMode = if (enabled) RepeatMode.OFF else it.repeatMode) }
         checkpoint()
     }
 
@@ -917,7 +927,7 @@ class PlayQueue(
      * presses play ([togglePlayPause]).
      */
     fun restore(restored: RestoredPlayback) {
-        session.update { it.copy(queue = restored.tracks, pendingIndex = restored.index, shuffle = restored.shuffle, repeatMode = restored.repeatMode) }
+        session.update { it.copy(queue = restored.tracks, pendingIndex = restored.index, shuffle = restored.shuffle, repeatMode = restored.repeatMode, endlessPlay = restored.endlessPlay) }
         restoredPositionMs = restored.positionMs
     }
 
@@ -935,6 +945,7 @@ class PlayQueue(
             positionMs = player.positionMs.value,
             shuffle = s.shuffle,
             repeatMode = s.repeatMode,
+            endlessPlay = s.endlessPlay,
         )
     }
 

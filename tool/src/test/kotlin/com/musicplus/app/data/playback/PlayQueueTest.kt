@@ -480,6 +480,36 @@ class PlayQueueTest {
         assertEquals(RepeatMode.REPEAT_TRACK, queue.snapshot().repeatMode)
     }
 
+    @Test
+    fun endlessPlayAndRepeatExcludeEachOtherButShuffleStays() = run {
+        queue.play(tracks(3), 0)
+        settled(3)
+        queue.setRepeatMode(RepeatMode.REPEAT_QUEUE)
+        queue.setShuffle(true)
+        queue.setEndlessPlay(true)
+        assertTrue(queue.snapshot().endlessPlay)
+        assertEquals(RepeatMode.OFF, queue.snapshot().repeatMode, "switching it on turns repeat off")
+        assertTrue(queue.snapshot().shuffle, "shuffle is compatible with it")
+        queue.setRepeatMode(RepeatMode.REPEAT_QUEUE)
+        assertFalse(queue.snapshot().endlessPlay, "choosing a repeat mode turns it off")
+        assertEquals(RepeatMode.REPEAT_QUEUE, queue.snapshot().repeatMode)
+        queue.setEndlessPlay(true)
+        queue.setRepeatMode(RepeatMode.OFF)
+        assertTrue(queue.snapshot().endlessPlay, "repeat off is not a choice of repeat")
+    }
+
+    @Test
+    fun endlessPlayIsCheckpointedWhenItChanges() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        val before = checkpoints
+        queue.setEndlessPlay(true)
+        assertEquals(before + 1, checkpoints)
+        queue.setEndlessPlay(true)
+        assertEquals(before + 1, checkpoints, "no change, nothing to save")
+        assertEquals(true, queue.saveable()?.endlessPlay)
+    }
+
     // ---- moving between songs ----
 
     @Test
