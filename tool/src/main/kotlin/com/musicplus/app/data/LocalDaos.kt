@@ -431,6 +431,9 @@ interface PhoneLibraryDao {
     @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = '${ServerScope.PHONE}'")
     suspend fun tracks(): List<TrackEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = '${ServerScope.PHONE}')")
+    fun observeHasSongs(): Flow<Boolean>
+
     @Query("SELECT * FROM albums WHERE ${ServerScope.SQL_SERVER_OF_ID} = '${ServerScope.PHONE}'")
     suspend fun albums(): List<AlbumEntity>
 

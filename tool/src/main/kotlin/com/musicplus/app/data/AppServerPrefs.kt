@@ -18,6 +18,8 @@ class ServerState {
     val unreachableServerIds = WarmedFlow<Set<String>>(emptySet())
     /** Whether any server is saved (on or off) — the setup splash is for when there is none. */
     val isConfigured = WarmedFlow(false)
+    /** Whether there is anything to browse: a saved server, or music put on the phone itself (see [PhoneMusic]). The setup splash is for neither. */
+    val hasLibrary = WarmedFlow(false)
 }
 
 /** The app's one [ServerState]: the data layer reads it by this name; screens are handed it through [AppState], so a test can give them another. */

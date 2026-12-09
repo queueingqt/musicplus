@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -198,6 +199,7 @@ object AppGraph {
         // The phone's own music: whatever the Tool Manager put in the shared music folder. Scanned now and whenever the dashboard changes it.
         val phoneMusic = PhoneMusic(File(lightContext.filesDir, PHONE_MUSIC_DIR), database.phoneLibraryDao(), RetrieverTagReader)
         PhoneMusicHub.current = phoneMusic
+        mirrorInto(combine(serverConfigRepository.servers.map { it.isNotEmpty() }, database.phoneLibraryDao().observeHasSongs()) { server, phone -> server || phone }, AppServerPrefs.hasLibrary::set)
         appScope.launch {
             try {
                 val result = phoneMusic.scan()

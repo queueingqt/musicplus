@@ -43,7 +43,11 @@ class HomeScreenViewModel(appState: AppState) : LightViewModel<Unit>() {
     // already configured. Reported live, 2026-09-18 — same root cause as
     // Settings' "Server" row flashing "No servers yet" (see AppServerPrefs's
     // own doc), already fixed once before for the settings (see Settings).
-    val isConfigured: StateFlow<Boolean> = appState.servers.isConfigured.value
+    /** The library is shown when there is a server to browse or music on the phone itself; the setup splash is for neither. */
+    val isConfigured: StateFlow<Boolean> = appState.servers.hasLibrary.value
+
+    /** The answer is in, so "neither" is real and the splash is not just the seeded default (a phone with only dropped music must not flash it). */
+    val settled: StateFlow<Boolean> = appState.servers.hasLibrary.loaded
 
     // Note: the old "Now playing: <title>" row that used to live here (via a
     // PlaybackRepositoryHolder.peek() StateFlow) was dropped — the persistent
@@ -70,6 +74,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
     @Composable
     override fun Content() {
         val isConfigured by viewModel.isConfigured.collectAsState()
+        val settled by viewModel.settled.collectAsState()
 
         // A queue saved by the last run shows in the mini-player from the start (issue #55).
         LaunchedEffect(isConfigured) {
@@ -119,7 +124,8 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
             },
         ) {
             if (!isConfigured) {
-                SetUpServerSplash { navigateTo(::SettingsScreen) }
+                // Nothing yet, rather than the splash, until both answers are in: a phone with only dropped music must not flash it.
+                if (settled) SetUpServerSplash { navigateTo(::SettingsScreen) }
             } else {
                 LightScrollView(modifier = Modifier.fillMaxWidth()) {
                     MenuRow("Albums") { navigateTo(::AlbumListScreen) }
@@ -145,13 +151,13 @@ private fun SetUpServerSplash(onSetUp: () -> Unit) {
     ) {
         LightText(text = "Welcome to Music +", variant = LightTextVariant.Heading)
         LightText(
-            text = "Connect to your Subsonic server to start browsing your library.",
+            text = "Transfer files using the Light dashboard, or connect to a server.",
             variant = LightTextVariant.Detail,
             align = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(top = 1f.gridUnitsAsDp(), bottom = 2f.gridUnitsAsDp()),
         )
         LightText(
-            text = "Set up your server",
+            text = "Connect to a server",
             variant = LightTextVariant.Button,
             modifier = Modifier.lightClickable(onClick = onSetUp),
         )

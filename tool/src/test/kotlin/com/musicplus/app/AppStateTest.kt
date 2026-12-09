@@ -39,7 +39,7 @@ class AppStateTest {
         val servers = ServerState()
         val viewModel = HomeScreenViewModel(AppState(servers = servers))
         assertFalse(viewModel.isConfigured.value, "seeded from the given state's default")
-        servers.isConfigured.set(true)
+        servers.hasLibrary.set(true)
         assertTrue(viewModel.isConfigured.value, "and following it, not the app's own")
     }
 }
