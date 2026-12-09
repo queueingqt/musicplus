@@ -22,6 +22,8 @@ class PlayerErrorHandler(
     private val isPlayable: (Track) -> Boolean,
     private val onServerUnreachable: (serverId: String) -> Unit,
     private val notify: (String) -> Unit,
+    /** The queue has nothing left that can be played, and the player was stopped: endless play can still find something. */
+    private val onNothingPlayable: () -> Unit = {},
     private val recovery: ErrorRecovery = ErrorRecovery(),
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val retryDelayMs: Long = RETRY_DELAY_MS,
@@ -62,6 +64,7 @@ class PlayerErrorHandler(
                 AppLogger.d(TAG, "nothing left to play in the queue, stopping")
                 queue.pause()
                 notify("Server not reachable")
+                onNothingPlayable()
             }
             is SkipMove.To -> {
                 AppLogger.d(TAG, "skipping \"${skip.track.title}\" (${skip.track.id}): its server is not reachable")

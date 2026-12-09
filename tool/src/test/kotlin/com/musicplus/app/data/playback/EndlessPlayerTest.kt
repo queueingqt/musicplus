@@ -32,6 +32,7 @@ class EndlessPlayerTest {
         var candidates: suspend (List<Track>) -> List<Candidate> = { emptyList() }
         var stats: Map<String, PlayStat> = emptyMap()
         var wall = 1_000_000_000L
+        val started = mutableListOf<Int>()
         val player = EndlessPlayer(
             scope = scope,
             source = { asked++; candidates(it) },
@@ -45,6 +46,7 @@ class EndlessPlayerTest {
             clockMs = { now },
             wallClockMs = { wall },
             random = Random(1),
+            startAt = { started += it },
         ).also { it.start(state) }
 
         suspend fun settle() = delay(80)
@@ -149,6 +151,27 @@ class EndlessPlayerTest {
     }
 
     // ---- the library's candidates plus the server's ----
+
+    @Test
+    fun whenTheQueueHasStoppedOnASongThatCannotPlayRescueAddsSongsAndStartsTheFirst() = rig(queueSize = 1, index = 0, playing = false) {
+        candidates = { cands("a", "b", "c") }
+        settle()
+        assertEquals(0, asked, "a stopped queue is not grown on its own")
+        player.rescue()
+        settle()
+        assertEquals(1, asked)
+        assertEquals(listOf(1), started, "the first added song starts")
+        assertEquals(1 + 3, state.value.queue.size)
+    }
+
+    @Test
+    fun rescueDoesNothingWithEndlessPlayOff() = rig(queueSize = 1, index = 0, endless = false, playing = false) {
+        candidates = { cands("a") }
+        player.rescue()
+        settle()
+        assertEquals(0, asked)
+        assertEquals(emptyList<Int>(), started)
+    }
 
     private fun source(vararg ids: String, tier: SuggestionTier) = SuggestionSource { ids.map { Candidate(track("s:$it"), tier) } }
 

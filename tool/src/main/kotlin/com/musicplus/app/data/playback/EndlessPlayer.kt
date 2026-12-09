@@ -61,6 +61,8 @@ class EndlessPlayer(
     private val wallClockMs: () -> Long = { System.currentTimeMillis() },
     private val random: Random = Random.Default,
     private val gate: EndlessPlayGate = EndlessPlayGate(),
+    /** Starts the queue's song at this index: used only by [rescue], when the player has stopped and something new can take over. */
+    private val startAt: (Int) -> Unit = {},
 ) {
     /** What was added lately, so a song the person took out of the queue is not put straight back. Newest last. */
     private val recent = ArrayDeque<String>()
@@ -78,7 +80,21 @@ class EndlessPlayer(
         scope.launch { request(s, wanted) }
     }
 
-    private suspend fun request(s: PlaybackState, wanted: Int) {
+    /**
+     * The player stopped because nothing in the queue can be played (the current song's server is gone or unreachable and the phone
+     * has no copy). With endless play on, that is the moment to find songs that can: they are added after the stuck one and the first
+     * starts, so the music carries on instead of ending in an error. Only called for such a stop, never for a queue that was merely
+     * restored or paused, which stays the person's to start.
+     */
+    fun rescue() {
+        val s = snapshot()
+        if (!s.endlessPlay || s.queue.isEmpty()) return
+        gate.reset() // a miss from before is no reason to wait: the player is stopped and silent now
+        if (!gate.tryStart(clockMs())) return
+        scope.launch { request(s, EndlessPlay.BATCH, startFirst = true) }
+    }
+
+    private suspend fun request(s: PlaybackState, wanted: Int, startFirst: Boolean = false) {
         val basedOn = s.queue.lastOrNull()?.id
         var added = 0
         try {
@@ -94,6 +110,10 @@ class EndlessPlayer(
             if (picks.isNotEmpty()) {
                 addToQueue(picks)
                 added = picks.size
+                if (startFirst) {
+                    val index = snapshot().queue.indexOfFirst { it.id == picks.first().id }
+                    if (index >= 0) startAt(index)
+                }
                 picks.forEach { remember(it.id) }
                 AppLogger.d(TAG, "endless play added ${picks.size}: ${picks.joinToString { it.title }}")
             } else {

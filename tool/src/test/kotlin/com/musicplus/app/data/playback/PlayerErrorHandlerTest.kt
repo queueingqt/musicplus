@@ -28,8 +28,9 @@ class PlayerErrorHandlerTest {
                 handOverResumeWaitMs = 100, handOverSettleMs = 10, restoreWaitMs = 100,
             ),
         ).also { it.restoreFinished() }
+        var nothingPlayable = 0
         val handler = PlayerErrorHandler(
-            scope, queue, isPlayable = { playable(it) }, onServerUnreachable = { unreachable += it }, notify = { notes += it }, retryDelayMs = 40,
+            scope, queue, isPlayable = { playable(it) }, onServerUnreachable = { unreachable += it }, notify = { notes += it }, onNothingPlayable = { nothingPlayable++ }, retryDelayMs = 40,
         ).also { it.start() }
 
         suspend fun until(condition: () -> Boolean) = withTimeout(15_000) { while (!condition()) delay(2) }
@@ -107,5 +108,6 @@ class PlayerErrorHandlerTest {
         until { notes.isNotEmpty() }
         assertEquals(listOf("Server not reachable"), notes)
         assertTrue(!queue.snapshot().isPlaying)
+        assertEquals(1, nothingPlayable, "endless play is told the queue has nothing that plays")
     }
 }

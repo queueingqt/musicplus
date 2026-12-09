@@ -146,6 +146,7 @@ class PlaybackRepository(
         playable = { TrackAvailability.isPlayable(it) },
         snapshot = { playQueue.snapshot() },
         addToQueue = { playQueue.addToQueue(it) },
+        startAt = { playQueue.jumpToAsync(it) },
     ).also { it.start(state) }
 
     /** The songs of the queue's server that have been listened to most, from the history: what the library's random sample would only hit by luck. */
@@ -180,6 +181,7 @@ class PlaybackRepository(
         isPlayable = { TrackAvailability.isPlayable(it) },
         onServerUnreachable = onServerUnreachable,
         notify = { NoteModal.show(it) },
+        onNothingPlayable = { endlessPlayer.rescue() },
     ).also { it.start() }
 
     // Saving and restoring the queue and playback state across a restart is PlaybackPersistence's; this only applies what it restored.
