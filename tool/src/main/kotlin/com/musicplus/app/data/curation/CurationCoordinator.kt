@@ -39,12 +39,23 @@ class CurationCoordinator(
     private val learnFromSkips: Flow<Boolean>,
     private val setVolume: (Float) -> Unit,
     private val addedByEndless: (String) -> Boolean,
+    /** The styles the library has songs in, for choosing where a skipping streak moves to. */
+    private val availableStyles: suspend () -> List<Family> = { emptyList() },
+    /** Whether the person has held endless play to a style: a streak of skips does not override that. */
+    private val styleHeld: () -> Boolean = { false },
+    /** Endless play should move to this style now (a streak of skips). */
+    private val onSwitchStyle: (Family) -> Unit = {},
+    /** The streak is over (a song played through, or the person chose something): any move made for it can be forgotten. */
+    private val onStreakEnded: () -> Unit = {},
     private val wallClockMs: () -> Long = { System.currentTimeMillis() },
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : EndlessCuration {
     private val mood = SessionMood()
     private val tracker = SkipTracker(clockMs)
     private var drift: Drift? = null
+
+    /** The styles already moved through in this streak of skips, so it keeps moving on rather than going back. */
+    private val triedStyles = HashSet<Family>()
 
     fun start(state: Flow<PlaybackState>) {
         scope.launch {
@@ -59,6 +70,7 @@ class CurationCoordinator(
     fun beginPlay() {
         tracker.beginPlay()
         drift = null
+        endStreak()
     }
 
     private suspend fun applyVolume(track: Track?, on: Boolean) {
@@ -95,7 +107,10 @@ class CurationCoordinator(
             val vibes = vibes(listOfNotNull(before, song))
             val songVibe = vibes[song.id]
             when (outcome) {
-                is SongOutcome.Finished -> mood.onFinished(songVibe)
+                is SongOutcome.Finished -> {
+                    mood.onFinished(songVibe)
+                    endStreak()
+                }
                 is SongOutcome.Skipped -> {
                     val beforeVibe = before?.let { vibes[it.id] }
                     val step = if (songVibe?.energy != null && beforeVibe?.energy != null) songVibe.energy - beforeVibe.energy else null
@@ -108,6 +123,7 @@ class CurationCoordinator(
                     mood.onSkipped(reading)
                     val acted = learnFromSkips.first()
                     store.logSkip(SkipRecord(song.id, wallClockMs(), outcome.heardMs, outcome.durationMs, byEndless, step, famCost, hours, run, reading.weight, reading.songPenalty, reading.moodPenalty, acted))
+                    maybeSwitchStyle(run, songVibe?.family)
                     AppLogger.d(TAG, "skip \"${song.title}\" after ${outcome.heardMs / 1000}s of ${outcome.durationMs / 1000}s: endless=$byEndless step=${step?.let { "%.2f".format(it) }} fam=${famCost?.let { "%.2f".format(it) }} run=$run -> weight ${"%.2f".format(reading.weight)} song ${"%.2f".format(reading.songPenalty)} mood ${"%.2f".format(reading.moodPenalty)} acted=$acted")
                 }
             }
@@ -116,6 +132,23 @@ class CurationCoordinator(
         } catch (e: Exception) {
             AppLogger.e(TAG, "could not record how a song ended", e)
         }
+    }
+
+    private fun endStreak() {
+        if (triedStyles.isNotEmpty()) {
+            triedStyles.clear()
+            onStreakEnded()
+        }
+    }
+
+    /** Every [SkipSwitch.SKIPS_PER_SWITCH] skips in a row (of any song) endless play moves to the nearest style not yet skipped through. */
+    private suspend fun maybeSwitchStyle(run: Int, skippedFamily: Family?) {
+        if (!SkipSwitch.due(run) || styleHeld() || skippedFamily == null) return
+        triedStyles += skippedFamily
+        val next = SkipSwitch.next(skippedFamily, triedStyles, availableStyles()) ?: return
+        triedStyles += next
+        AppLogger.d(TAG, "$run skips in a row: endless play moves from $skippedFamily to $next")
+        onSwitchStyle(next)
     }
 
     // ---------------------------------------------------------------- for endless play

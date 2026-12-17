@@ -1,6 +1,7 @@
 package com.musicplus.app.data
 
 import com.musicplus.app.data.curation.Family
+import com.musicplus.app.data.curation.SkipSwitch
 import com.musicplus.app.data.curation.label
 import com.musicplus.app.NoteModal
 import com.musicplus.app.PlaybackState
@@ -154,20 +155,27 @@ class PlaybackRepository(
         learnFromSkips = appSettingsRepository.learnFromSkips,
         setVolume = { playQueue.setVolume(it) },
         addedByEndless = { endlessPlayer.addedByEndless(it) },
+        availableStyles = { libraryRepository.styles() },
+        styleHeld = { endlessGenreFlow.value != null },
+        onSwitchStyle = { switchStyleAfterSkips(it) },
+        onStreakEnded = { skipStyleFlow.value = null },
     ).also { it.start(state) }
 
     /** The style endless play is held to (the Endless play screen's "Choose a genre"), or null for any. Forgotten when endless play goes off. */
     private val endlessGenreFlow = MutableStateFlow<Family?>(null)
+
+    /** A style endless play moved to because the person kept skipping (see [SkipSwitch]); not shown as a choice, forgotten when the streak ends. */
+    private val skipStyleFlow = MutableStateFlow<Family?>(null)
     val endlessStyle: StateFlow<Family?> = endlessGenreFlow
-    private val endlessGenreWatcher = scope.launch { state.map { it.endlessPlay }.distinctUntilChanged().collect { if (!it) endlessGenreFlow.value = null } }
+    private val endlessGenreWatcher = scope.launch { state.map { it.endlessPlay }.distinctUntilChanged().collect { if (!it) { endlessGenreFlow.value = null; skipStyleFlow.value = null } } }
 
     // Endless play: tops the queue up from the library as it runs low. When to, which songs and how to add them are EndlessPlayer's.
     private val endlessPlayer: EndlessPlayer = EndlessPlayer(
         scope = scope,
         history = { ids -> ids.chunked(HISTORY_LOOKUP_CHUNK).flatMap { playHistoryDao.getByIds(it) }.associate { it.songId to PlayStat(it.playCount, it.lastPlayedAt) } },
         source = combinedSource(
-            local = { queue -> endlessGenreFlow.value?.let { libraryRepository.styleCandidates(it) } ?: (libraryRepository.endlessCandidates(queue) + mostPlayedCandidates(queue)) },
-            remote = { queue -> if (endlessGenreFlow.value != null) emptyList() else libraryRepository.serverEndlessCandidates(queue) },
+            local = { queue -> (endlessGenreFlow.value ?: skipStyleFlow.value)?.let { libraryRepository.styleCandidates(it) } ?: (libraryRepository.endlessCandidates(queue) + mostPlayedCandidates(queue)) },
+            remote = { queue -> if (endlessGenreFlow.value != null || skipStyleFlow.value != null) emptyList() else libraryRepository.serverEndlessCandidates(queue) },
             remoteWaitMs = SERVER_SUGGESTIONS_WAIT_MS,
         ),
         playable = { TrackAvailability.isPlayable(it) },
@@ -297,6 +305,15 @@ class PlaybackRepository(
             }
             onStarted()
         }
+    }
+
+    /** A streak of skips: the songs queued after the playing one are of the style being skipped, so they go, and endless play fills the queue from [style] instead. */
+    private fun switchStyleAfterSkips(style: Family) {
+        val now = playQueue.snapshot()
+        if (!now.endlessPlay || now.queue.isEmpty()) return
+        skipStyleFlow.value = style
+        for (i in now.queue.lastIndex downTo now.currentIndex + 1) playQueue.removeAt(i)
+        endlessPlayer.topUp()
     }
 
     /** Back to any genre (null) without touching what is playing: the songs endless play adds from here on are chosen as before. */
