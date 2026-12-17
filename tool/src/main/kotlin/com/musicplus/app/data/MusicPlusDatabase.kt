@@ -61,6 +61,9 @@ annotation class DatabaseFactoryAccess
         PlaylistTrackEntity::class,
         PendingMutationEntity::class,
         PlayHistoryEntity::class,
+        AnalysisEntity::class,
+        AnalysisFailedEntity::class,
+        SkipEntity::class,
     ],
     // v2: adds playlists/playlist_tracks (issue #5). v3: adds pending_mutations
     // (issue #24, the offline sync queue). v4: adds downloads.attemptCount (a
@@ -72,7 +75,8 @@ annotation class DatabaseFactoryAccess
     // See migrateV1ToV2IfNeeded/migrateV2ToV3IfNeeded/migrateV3ToV4IfNeeded/
     // migrateV4ToV5IfNeeded/migrateV5ToV6IfNeeded below for how an existing install is carried forward
     // losslessly despite there being no way to register a real Migration object here.
-    version = 6,
+    // v7: adds analysis, analysis_failed and skips (music curation: measured loudness/energy and the skip log).
+    version = 7,
     exportSchema = false,
 )
 abstract class MusicPlusDatabase : RoomDatabase() {
@@ -86,6 +90,7 @@ abstract class MusicPlusDatabase : RoomDatabase() {
     abstract fun serverCleanupDao(): ServerCleanupDao
     abstract fun playHistoryDao(): PlayHistoryDao
     abstract fun phoneLibraryDao(): PhoneLibraryDao
+    abstract fun curationDao(): CurationDao
 
     companion object {
         // Read verbatim off a real build's generated MusicPlusDatabase_Impl.kt
@@ -115,6 +120,9 @@ abstract class MusicPlusDatabase : RoomDatabase() {
         // release's own generated file says a73549ba..., the same.)
         private const val V6_IDENTITY_HASH = "50d09567203a0f816f4d65bf9b4f21f9"
 
+        // Same provenance: read verbatim off the generated file after adding AnalysisEntity, AnalysisFailedEntity and SkipEntity.
+        private const val V7_IDENTITY_HASH = "b008415c066daf59391cc51657741476"
+
         private const val DB_FILE_NAME = "musicplus.db"
 
         // `buildDatabase` is the SDK's Room-builder extension on SealedLightContext
@@ -127,6 +135,7 @@ abstract class MusicPlusDatabase : RoomDatabase() {
             migrateV3ToV4IfNeeded(lightContext)
             migrateV4ToV5IfNeeded(lightContext, activeServerId)
             migrateV5ToV6IfNeeded(lightContext)
+            migrateV6ToV7IfNeeded(lightContext)
             return lightContext.buildDatabase(MusicPlusDatabase::class.java, DB_FILE_NAME)
         }
 
@@ -310,6 +319,37 @@ abstract class MusicPlusDatabase : RoomDatabase() {
                 }
             } catch (e: Exception) {
                 AppLogger.e("MusicPlusDatabase", "v5 -> v6 (play history) failed; the database is unchanged", e)
+                throw e
+            }
+        }
+
+        /**
+         * v6 -> v7: adds `analysis`, `analysis_failed` and `skips` (music curation). Same single-transaction raw-SQLite pre-flight as
+         * [migrateV5ToV6IfNeeded]; the statements are the ones Room itself generates for the three entities.
+         */
+        private fun migrateV6ToV7IfNeeded(lightContext: SealedLightContext) {
+            try {
+                val dbFile = File(lightContext.filesDir.parentFile, "databases/$DB_FILE_NAME")
+                if (!dbFile.exists()) return // fresh install — Room creates everything at v7 itself, nothing to migrate
+
+                val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+                db.use {
+                    if (it.version != 6) return@use // already migrated, or a version this code doesn't know about — leave it alone
+                    it.beginTransaction()
+                    try {
+                        it.execSQL("CREATE TABLE IF NOT EXISTS `analysis` (`songId` TEXT NOT NULL, `lufs` REAL NOT NULL, `onset` REAL NOT NULL, `centroid` REAL NOT NULL, `crest` REAL NOT NULL, `analyzedAt` INTEGER NOT NULL, `method` TEXT NOT NULL, PRIMARY KEY(`songId`))")
+                        it.execSQL("CREATE TABLE IF NOT EXISTS `analysis_failed` (`songId` TEXT NOT NULL, `at` INTEGER NOT NULL, `reason` TEXT NOT NULL, PRIMARY KEY(`songId`))")
+                        it.execSQL("CREATE TABLE IF NOT EXISTS `skips` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `songId` TEXT NOT NULL, `at` INTEGER NOT NULL, `heardMs` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `byEndless` INTEGER NOT NULL, `energyStep` REAL, `familyCost` REAL, `hoursSinceHeard` REAL, `inARow` INTEGER NOT NULL, `weight` REAL NOT NULL, `songPenalty` REAL NOT NULL, `moodPenalty` REAL NOT NULL, `acted` INTEGER NOT NULL)")
+                        it.execSQL("CREATE INDEX IF NOT EXISTS `index_skips_songId` ON `skips` (`songId`)")
+                        it.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '$V7_IDENTITY_HASH')")
+                        it.version = 7
+                        it.setTransactionSuccessful()
+                    } finally {
+                        it.endTransaction()
+                    }
+                }
+            } catch (e: Exception) {
+                AppLogger.e("MusicPlusDatabase", "v6 -> v7 (music curation tables) failed; the database is unchanged", e)
                 throw e
             }
         }

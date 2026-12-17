@@ -249,7 +249,7 @@ object AppGraph {
         scheduleSyncQueueJob(lightContext)
 
         // Measures the songs the phone holds audio for, a few per run (see AnalysisScanner). Idempotent like the sync job above.
-        val curationStore = com.musicplus.app.data.curation.CurationStore(File(lightContext.filesDir, "curation.db"))
+        val curationStore = com.musicplus.app.data.curation.CurationStore(database.curationDao())
         val analysisScanner = com.musicplus.app.data.curation.AnalysisScanner(curationStore, database.downloadDao())
         com.thelightphone.sdk.LightWork.enqueuePeriodic(lightContext, com.musicplus.app.data.curation.ANALYSIS_JOB_KEY, repeatInterval = 15.minutes)
 

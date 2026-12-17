@@ -567,3 +567,34 @@ data class PlaylistMembership(val playlistId: String, val songId: String)
 
 /** One album's genre, as [AlbumDao.genreById] returns it. */
 data class AlbumGenre(val id: String, val genre: String?)
+
+/** The music-curation tables: see [com.musicplus.app.data.curation.CurationStore], which is the only caller. */
+@Dao
+interface CurationDao {
+    @Query("SELECT * FROM analysis WHERE songId IN (:ids)")
+    suspend fun analyses(ids: List<String>): List<AnalysisEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveAnalysis(row: AnalysisEntity)
+
+    @Query("DELETE FROM analysis_failed WHERE songId = :id")
+    suspend fun clearFailure(id: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveFailure(row: AnalysisFailedEntity)
+
+    @Query("SELECT songId FROM analysis WHERE songId IN (:ids)")
+    suspend fun analysedIds(ids: List<String>): List<String>
+
+    @Query("SELECT songId FROM analysis_failed WHERE at >= :since AND songId IN (:ids)")
+    suspend fun failedSince(since: Long, ids: List<String>): List<String>
+
+    @Query("SELECT COUNT(*) FROM analysis")
+    suspend fun analysedCount(): Int
+
+    @Insert
+    suspend fun logSkip(row: SkipEntity)
+
+    @Query("SELECT * FROM skips WHERE songPenalty > 0 AND songId IN (:ids)")
+    suspend fun penalisingSkips(ids: List<String>): List<SkipEntity>
+}

@@ -1,6 +1,7 @@
 package com.musicplus.app.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
@@ -131,4 +132,44 @@ data class PendingMutationEntity(
     val createdAtEpochMs: Long,
     val attemptCount: Int = 0,
     val lastError: String? = null,
+)
+
+/** What the audio of one song measured (see data/curation): loudness and the three energy features. [songId] is the scoped id. */
+@Entity(tableName = "analysis")
+data class AnalysisEntity(
+    @PrimaryKey val songId: String,
+    val lufs: Double,
+    val onset: Double,
+    val centroid: Double,
+    val crest: Double,
+    val analyzedAt: Long,
+    /** "whole" or "12x5s": how much of the song was read. */
+    val method: String,
+)
+
+/** A song the analyzer could not read, and when: retried after a while, not every run. */
+@Entity(tableName = "analysis_failed")
+data class AnalysisFailedEntity(
+    @PrimaryKey val songId: String,
+    val at: Long,
+    val reason: String,
+)
+
+/** One logged skip with the inputs it was judged on and the reading made from it (see data/curation/SkipInference). */
+@Entity(tableName = "skips", indices = [Index("songId")])
+data class SkipEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val songId: String,
+    val at: Long,
+    val heardMs: Long,
+    val durationMs: Long,
+    val byEndless: Boolean,
+    val energyStep: Double?,
+    val familyCost: Double?,
+    val hoursSinceHeard: Double?,
+    val inARow: Int,
+    val weight: Double,
+    val songPenalty: Double,
+    val moodPenalty: Double,
+    val acted: Boolean,
 )
