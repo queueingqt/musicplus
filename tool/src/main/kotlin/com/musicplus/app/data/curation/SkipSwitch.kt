@@ -42,4 +42,20 @@ object SkipSwitch {
     fun next(current: Family, tried: Set<Family>, available: Collection<Family>): Family? =
         available.filter { it != current && it !in tried }
             .minWithOrNull(compareBy({ Vibe.familyCost(current, it) }, { kotlin.math.abs(current.chain - it.chain) }, { it.ordinal }))
+
+    /**
+     * Moves on from [current]: marks it and the style chosen in [tried], and returns the chosen style. When every style in [available] has
+     * been tried, [tried] is cleared and the round starts again (from [current], which is not chosen again at once), so a person who
+     * rejects everything is not left stuck. Null only when the library has no style but [current].
+     */
+    fun advance(current: Family, tried: MutableSet<Family>, available: Collection<Family>): Family? {
+        tried += current
+        val next = next(current, tried, available) ?: run {
+            tried.clear()
+            tried += current
+            next(current, tried, available)
+        } ?: return null
+        tried += next
+        return next
+    }
 }

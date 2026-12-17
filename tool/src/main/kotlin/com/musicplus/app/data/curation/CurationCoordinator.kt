@@ -148,9 +148,7 @@ class CurationCoordinator(
     /** When the skips in a row add up (see [SkipSwitch.Streak]) endless play moves to the nearest style not yet skipped through. */
     private suspend fun switchStyle(skippedFamily: Family?) {
         if (styleHeld() || skippedFamily == null) return
-        triedStyles += skippedFamily
-        val next = SkipSwitch.next(skippedFamily, triedStyles, availableStyles()) ?: return
-        triedStyles += next
+        val next = SkipSwitch.advance(skippedFamily, triedStyles, availableStyles()) ?: return
         AppLogger.d(TAG, "skips add up, the next skip lands in the new style: endless play moves from $skippedFamily to $next")
         onSwitchStyle(next)
     }
