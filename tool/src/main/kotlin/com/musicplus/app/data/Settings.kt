@@ -67,8 +67,12 @@ object Settings {
     /** Off by default: every list shows the whole library. On, only what the phone holds audio for (see [ListAvailability]), for being online but not wanting to stream. */
     val downloadedOnly = Setting.flag("downloaded_only", default = false)
 
-    /** Off by default: it sends personal listening history to a linked Last.fm/ListenBrainz account (relayed by the server itself), so it is opt-in. */
-    val scrobbling = Setting.flag("scrobbling_enabled", default = false)
+    /**
+     * On by default (it was opt-in at first: it sends listening history to a linked Last.fm/ListenBrainz account, relayed by the server
+     * itself). A person who never touched the switch gets the default, so a change here changes what happens for them; one who set it
+     * either way keeps what they chose.
+     */
+    val scrobbling = Setting.flag("scrobbling_enabled", default = true)
 
     /** 320 kbps on Wi-Fi, where bandwidth is not the constraint; this is what streaming did before quality was configurable. */
     val streamQualityWifi = Setting.kbps("stream_quality_wifi_kbps", default = 320)

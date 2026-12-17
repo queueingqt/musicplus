@@ -80,4 +80,9 @@ class SettingsTest {
         assertEquals(true, Settings.normalizeVolume.default)
         assertEquals(false, Settings.learnFromSkips.default)
     }
+
+    @Test
+    fun scrobblingDefaultsToOn() {
+        assertEquals(true, Settings.scrobbling.default)
+    }
 }

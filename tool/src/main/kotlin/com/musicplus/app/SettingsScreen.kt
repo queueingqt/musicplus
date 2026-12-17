@@ -158,11 +158,9 @@ class SettingsScreen(activity: SealedLightActivity) : LightScreen<Unit, Settings
                         .lightClickable { navigateTo(::QualitySettingsScreen) }
                         .padding(vertical = 1f.gridUnitsAsDp()),
                 )
-                // Off by default (see AppSettingsRepository.scrobblingEnabled's
-                // doc) — unlike every other toggle on this screen, this one
-                // sends personal listening history to a linked Last.fm/
-                // ListenBrainz account, relayed via the Navidrome server
-                // itself. [scrobblingError] surfaces the real server error
+                // On by default (see Settings.scrobbling) — this one sends
+                // listening history to a linked Last.fm/ListenBrainz account,
+                // relayed via the Navidrome server itself. [scrobblingError] surfaces the real server error
                 // from the last failed attempt (see AppScrobblePrefs.lastError's
                 // doc for why this can't just fail silently) — most likely
                 // cause is no account actually linked server-side, but this
