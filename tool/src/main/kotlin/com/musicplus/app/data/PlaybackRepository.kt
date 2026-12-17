@@ -173,6 +173,9 @@ class PlaybackRepository(
 
     /** A style endless play moved to because the person kept skipping (see [SkipSwitch]); not shown as a choice, forgotten when the streak ends. */
     private val skipStyleFlow = MutableStateFlow<Family?>(null)
+
+    /** While a switch of style is settling (see [switchStyleAfterSkips]) a further one waits; a stuck one expires on its own. Monotonic ms. */
+    private var styleSwitchBusyUntilMs = 0L
     val endlessStyle: StateFlow<Family?> = endlessGenreFlow
     private val endlessGenreWatcher = scope.launch { state.map { it.endlessPlay }.distinctUntilChanged().collect { if (!it) { endlessGenreFlow.value = null; skipStyleFlow.value = null } } }
 
@@ -323,6 +326,10 @@ class PlaybackRepository(
     private fun switchStyleAfterSkips(style: Family) {
         val now = playQueue.snapshot()
         if (!now.endlessPlay || now.queue.isEmpty()) return
+        // One switch at a time: a person skipping fast set off four in 24 s on the phone, each rebuilding the queue under the one before.
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (nowMs < styleSwitchBusyUntilMs) return
+        styleSwitchBusyUntilMs = nowMs + NEW_STYLE_WAIT_MS + 5_000L
         skipStyleFlow.value = style
         val old = now.queue.drop(now.currentIndex + 1).mapTo(HashSet()) { it.id }
         endlessPlayer.topUp(force = true)
@@ -330,7 +337,8 @@ class PlaybackRepository(
             val arrived = withTimeoutOrNull(NEW_STYLE_WAIT_MS) {
                 state.first { s -> s.currentIndex >= 0 && s.queue.drop(s.currentIndex + 1).any { it.id !in old } }
             }
-            if (arrived != null) playQueue.removeUpcomingWhenSettled(which = { it.id in old })
+            if (arrived != null) playQueue.removeUpcomingWhenSettled(which = { it.id in old }, then = { styleSwitchBusyUntilMs = 0L })
+            else styleSwitchBusyUntilMs = 0L
         }
     }
 

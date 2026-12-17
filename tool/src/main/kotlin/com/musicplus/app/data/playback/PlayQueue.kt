@@ -775,7 +775,16 @@ class PlayQueue(
      */
     fun removeUpcomingWhenSettled(which: (Track) -> Boolean = { true }, then: () -> Unit = {}) {
         scope.launch {
-            appendJob?.join()
+            // Wait until the player can take a plain removal. Another add or a rebuild may start while this waits (endless play tops up
+            // on its own), and an edit made then would hand the player the whole list, which is how the screen and the player drifted apart.
+            var waitedMs = 0L
+            while (true) {
+                appendJob?.join()
+                if (playerHoldsTheQueue()) break
+                if (waitedMs >= SETTLE_WAIT_MS) { then(); return@launch } // never settled: leave the songs rather than force a rebuild
+                delay(SETTLE_POLL_MS)
+                waitedMs += SETTLE_POLL_MS
+            }
             val queue = session.value.queue
             for (i in queue.lastIndex downTo queueIndex() + 1) if (which(queue[i])) removeAt(i)
             then()
@@ -1023,6 +1032,8 @@ class PlayQueue(
     fun release() = player.release()
 
     private companion object {
+        const val SETTLE_WAIT_MS = 4_000L
+        const val SETTLE_POLL_MS = 50L
         const val TAG = "PlayQueue"
 
         /** The player's own "previous" restarts the song instead of going back once it is this far in. */
