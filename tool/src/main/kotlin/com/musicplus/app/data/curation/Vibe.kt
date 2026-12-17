@@ -23,6 +23,17 @@ enum class Family(val chain: Double, val fallbackEnergy: Double) {
     ELECTRONIC(4.0, 0.53),
 }
 
+/** What the person sees for a family on endless play's start screen. */
+val Family.label: String
+    get() = when (this) {
+        Family.SOPHISTICATED -> "Classical & Jazz"
+        Family.ROOTS -> "Folk & Country"
+        Family.ROCK -> "Rock"
+        Family.POP -> "Pop"
+        Family.URBAN -> "Hip-hop & R&B"
+        Family.ELECTRONIC -> "Electronic"
+    }
+
 object Vibe {
     /** Words in a genre string (lower case, matched as substrings) and the family they put it in. The first matching row wins, so the specific ones come first. */
     private val KEYWORDS: List<Pair<Family, List<String>>> = listOf(

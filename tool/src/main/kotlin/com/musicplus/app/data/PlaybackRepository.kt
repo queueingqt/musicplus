@@ -1,5 +1,7 @@
 package com.musicplus.app.data
 
+import com.musicplus.app.data.curation.Family
+import com.musicplus.app.data.curation.label
 import com.musicplus.app.NoteModal
 import com.musicplus.app.PlaybackState
 import com.musicplus.app.RepeatMode
@@ -154,9 +156,9 @@ class PlaybackRepository(
         addedByEndless = { endlessPlayer.addedByEndless(it) },
     ).also { it.start(state) }
 
-    /** The genre endless play is locked to (the Endless play screen's "Choose a genre"), or null for any. Forgotten when endless play goes off. */
-    private val endlessGenreFlow = MutableStateFlow<String?>(null)
-    val endlessGenre: StateFlow<String?> = endlessGenreFlow
+    /** The style endless play is held to (the Endless play screen's "Choose a genre"), or null for any. Forgotten when endless play goes off. */
+    private val endlessGenreFlow = MutableStateFlow<Family?>(null)
+    val endlessStyle: StateFlow<Family?> = endlessGenreFlow
     private val endlessGenreWatcher = scope.launch { state.map { it.endlessPlay }.distinctUntilChanged().collect { if (!it) endlessGenreFlow.value = null } }
 
     // Endless play: tops the queue up from the library as it runs low. When to, which songs and how to add them are EndlessPlayer's.
@@ -164,7 +166,7 @@ class PlaybackRepository(
         scope = scope,
         history = { ids -> ids.chunked(HISTORY_LOOKUP_CHUNK).flatMap { playHistoryDao.getByIds(it) }.associate { it.songId to PlayStat(it.playCount, it.lastPlayedAt) } },
         source = combinedSource(
-            local = { queue -> endlessGenreFlow.value?.let { libraryRepository.genreCandidates(it) } ?: (libraryRepository.endlessCandidates(queue) + mostPlayedCandidates(queue)) },
+            local = { queue -> endlessGenreFlow.value?.let { libraryRepository.styleCandidates(it) } ?: (libraryRepository.endlessCandidates(queue) + mostPlayedCandidates(queue)) },
             remote = { queue -> if (endlessGenreFlow.value != null) emptyList() else libraryRepository.serverEndlessCandidates(queue) },
             remoteWaitMs = SERVER_SUGGESTIONS_WAIT_MS,
         ),
@@ -294,22 +296,22 @@ class PlaybackRepository(
     }
 
     /** Back to any genre (null) without touching what is playing: the songs endless play adds from here on are chosen as before. */
-    fun clearEndlessGenre() { endlessGenreFlow.value = null }
+    fun clearEndlessStyle() { endlessGenreFlow.value = null }
 
     /**
-     * Endless play locked to [genre]: starts a song of it at once (the queue is replaced, as starting anything new does) and from then on endless
-     * play adds only songs of that genre. [onStarted] runs once the song is going. With no playable song in the genre the person is told and
+     * Endless play held to [style]: starts a song of it at once (the queue is replaced, as starting anything new does) and from then on endless
+     * play adds only songs of that style. [onStarted] runs once the song is going. With no playable song in the genre the person is told and
      * nothing changes.
      */
-    fun startEndlessInGenreAsync(genre: String, onStarted: () -> Unit) {
+    fun startEndlessInStyleAsync(style: Family, onStarted: () -> Unit) {
         scope.launch {
             playQueue.awaitQueueRestored()
-            val seed = libraryRepository.endlessSeedsIn(genre).firstOrNull { TrackAvailability.isPlayable(it) }
+            val seed = libraryRepository.endlessSeedsIn(style).firstOrNull { TrackAvailability.isPlayable(it) }
             if (seed == null) {
-                NoteModal.show("No song in $genre can be played right now")
+                NoteModal.show("No ${style.label} song can be played right now")
                 return@launch
             }
-            endlessGenreFlow.value = genre
+            endlessGenreFlow.value = style
             playQueue.setEndlessPlay(true)
             playQueue.playAsync(listOf(seed), 0)
             onStarted()

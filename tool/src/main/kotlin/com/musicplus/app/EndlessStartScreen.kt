@@ -11,7 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewModelScope
-import com.musicplus.app.data.GenreCount
+import com.musicplus.app.data.curation.Family
+import com.musicplus.app.data.curation.label
 import com.musicplus.app.data.PlaybackRepository
 import com.musicplus.app.data.AppGraph
 import com.musicplus.app.data.playbackRepository
@@ -32,8 +33,8 @@ import kotlinx.coroutines.launch
 
 class EndlessStartScreenViewModel(private val playback: PlaybackRepository) : LightViewModel<Unit>() {
     val state: Flow<PlaybackState> = playback.state
-    val genre: StateFlow<String?> = playback.endlessGenre
-    fun anyGenre() = playback.clearEndlessGenre()
+    val genre: StateFlow<Family?> = playback.endlessStyle
+    fun anyGenre() = playback.clearEndlessStyle()
 }
 
 /**
@@ -56,7 +57,7 @@ class EndlessStartScreen(private val sealedActivity: SealedLightActivity) :
             topBar = {
                 LightTopBar(
                     leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = { goBack() }),
-                    center = LightTopBarCenter.Text("Endless play"),
+                    center = LightTopBarCenter.Text(""),
                 )
             },
             showMiniPlayer = false,
@@ -66,7 +67,7 @@ class EndlessStartScreen(private val sealedActivity: SealedLightActivity) :
                 LightText(text = track?.title ?: "…", variant = LightTextVariant.Heading)
                 track?.artistName?.let { LightText(text = it, variant = LightTextVariant.Detail, lighten = true) }
                 LightText(
-                    text = genre?.let { "Only $it" } ?: "Any genre",
+                    text = genre?.let { "Only ${it.label}" } ?: "Any genre",
                     variant = LightTextVariant.Fine,
                     lighten = true,
                     modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp(), bottom = 0.5f.gridUnitsAsDp()),
@@ -79,22 +80,22 @@ class EndlessStartScreen(private val sealedActivity: SealedLightActivity) :
     }
 }
 
-class EndlessGenreScreenViewModel(private val playback: PlaybackRepository, private val load: suspend () -> List<GenreCount>) : LightViewModel<Unit>() {
-    var genres by mutableStateOf<List<GenreCount>?>(null)
+class EndlessGenreScreenViewModel(private val playback: PlaybackRepository, private val load: suspend () -> List<Family>) : LightViewModel<Unit>() {
+    var genres by mutableStateOf<List<Family>?>(null)
         private set
 
     init { viewModelScope.launch { genres = load() } }
 
-    fun pick(genre: String, onStarted: () -> Unit) = playback.startEndlessInGenreAsync(genre, onStarted)
+    fun pick(style: Family, onStarted: () -> Unit) = playback.startEndlessInStyleAsync(style, onStarted)
 }
 
-/** The genres of the library, most albums first. Picking one plays a song of it now and holds endless play to it; back on the screen before. */
+/** A short list of broad styles (never the library's raw genres), biggest first. Picking one plays a song of it now and holds endless play to it; back on the screen before. */
 class EndlessGenreScreen(private val sealedActivity: SealedLightActivity) :
     LightScreen<Unit, EndlessGenreScreenViewModel>(sealedActivity) {
     override val viewModelClass = EndlessGenreScreenViewModel::class.java
     override fun createViewModel(): EndlessGenreScreenViewModel {
         val graph = AppGraph.from(lightContext)
-        return EndlessGenreScreenViewModel(playbackRepository(sealedActivity, lightContext)) { graph.libraryRepository.genres() }
+        return EndlessGenreScreenViewModel(playbackRepository(sealedActivity, lightContext)) { graph.libraryRepository.styles() }
     }
 
     @Composable
@@ -105,7 +106,7 @@ class EndlessGenreScreen(private val sealedActivity: SealedLightActivity) :
             topBar = {
                 LightTopBar(
                     leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = { goBack() }),
-                    center = LightTopBarCenter.Text("Genre"),
+                    center = LightTopBarCenter.Text(""),
                 )
             },
             showMiniPlayer = false,
@@ -113,12 +114,12 @@ class EndlessGenreScreen(private val sealedActivity: SealedLightActivity) :
             LightScrollView(modifier = Modifier.fillMaxWidth().padding(1f.gridUnitsAsDp())) {
                 when {
                     genres == null -> Unit
-                    genres.isEmpty() -> LightText(text = "No genres in the library", variant = LightTextVariant.Detail, lighten = true)
+                    genres.isEmpty() -> LightText(text = "No styles in the library", variant = LightTextVariant.Detail, lighten = true)
                     else -> for (g in genres) {
                         SelectableRow(
-                            label = "${g.genre} (${g.albums})",
+                            label = g.label,
                             selected = false,
-                            onClick = { viewModel.pick(g.genre) { goBack() } },
+                            onClick = { viewModel.pick(g) { goBack() } },
                         )
                     }
                 }

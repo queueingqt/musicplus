@@ -152,12 +152,12 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) ORDER BY RANDOM() LIMIT :limit")
     suspend fun randomIn(serverIds: List<String>, limit: Int): List<TrackEntity>
 
-    // Endless play locked to one genre (LibraryRepository.endlessSeedsIn / genreCandidates): the songs of albums filed under it, on any shown server.
+    // Endless play locked to a style (LibraryRepository.endlessSeedsIn / styleCandidates): the songs of albums filed under any of these genres, on any shown server.
     @Query(
         "SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) " +
-            "AND albumId IN (SELECT id FROM albums WHERE genre = :genre COLLATE NOCASE) ORDER BY RANDOM() LIMIT :limit",
+            "AND albumId IN (SELECT id FROM albums WHERE genre COLLATE NOCASE IN (:genres)) ORDER BY RANDOM() LIMIT :limit",
     )
-    suspend fun randomByGenreIn(serverIds: List<String>, genre: String, limit: Int): List<TrackEntity>
+    suspend fun randomByGenresIn(serverIds: List<String>, genres: List<String>, limit: Int): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<TrackEntity>

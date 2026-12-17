@@ -2,6 +2,8 @@
 
 package com.musicplus.app.data
 
+import com.musicplus.app.data.curation.Family
+import com.musicplus.app.data.curation.Vibe
 import com.musicplus.app.Album
 import com.musicplus.app.Artist
 import com.musicplus.app.Track
@@ -30,7 +32,7 @@ import kotlinx.coroutines.launch
 private const val SEARCH_TIMEOUT_MS = 6_000L
 
 private const val SEED_CHOICES = 20
-private const val GENRE_CANDIDATES = 120
+private const val STYLE_CANDIDATES = 120
 private const val SIMILAR_SONGS_WANTED = 20
 private const val SIMILAR_SONGS_ENOUGH = 10
 private const val SIMILAR_ARTISTS_WANTED = 3
@@ -426,19 +428,27 @@ class LibraryRepository(
         }
     }
 
-    /** The genres the shown servers' albums carry, most albums first, for endless play's "choose a genre". */
-    suspend fun genres(): List<GenreCount> = albumDao.genreCounts(withPhone.first())
+    /** The broad styles the shown servers' albums fall into, the biggest first: what endless play offers instead of every raw genre. Songs of a genre no style takes in are left out. */
+    suspend fun styles(): List<Family> =
+        albumDao.genreCounts(withPhone.first()).filter { Vibe.familyOf(it.genre) != null }
+            .groupBy { Vibe.familyOf(it.genre)!! }.mapValues { (_, g) -> g.sumOf { it.albums } }
+            .entries.sortedByDescending { it.value }.map { it.key }
 
-    /** Songs of [genre] to start an endless play from, any shown server, in random order: the caller takes the first that can be played now. */
-    suspend fun endlessSeedsIn(genre: String): List<Track> {
+    private suspend fun genresOfStyle(style: Family): List<String> =
+        albumDao.genreCounts(withPhone.first()).map { it.genre }.filter { Vibe.familyOf(it) == style }
+
+    /** Songs of [style] to start an endless play from, any shown server, in random order: the caller takes the first that can be played now. */
+    suspend fun endlessSeedsIn(style: Family): List<Track> {
+        val genres = genresOfStyle(style).ifEmpty { return emptyList() }
         val downloads = downloadRepository.byId()
-        return trackDao.randomByGenreIn(withPhone.first(), genre, SEED_CHOICES).map { it.toTrack(downloads[it.id]) }
+        return trackDao.randomByGenresIn(withPhone.first(), genres, SEED_CHOICES).map { it.toTrack(downloads[it.id]) }
     }
 
-    /** Endless play locked to [genre]: only songs of albums in it, from the shown servers (the server's own "similar" suggestions carry no genre, so they are not used). */
-    suspend fun genreCandidates(genre: String): List<Candidate> {
+    /** Endless play held to [style]: only songs of albums in its genres, from the shown servers. */
+    suspend fun styleCandidates(style: Family): List<Candidate> {
+        val genres = genresOfStyle(style).ifEmpty { return emptyList() }
         val downloads = downloadRepository.byId()
-        return trackDao.randomByGenreIn(withPhone.first(), genre, GENRE_CANDIDATES).map { Candidate(it.toTrack(downloads[it.id]), SuggestionTier.LOCAL, matchesTaste = true) }
+        return trackDao.randomByGenresIn(withPhone.first(), genres, STYLE_CANDIDATES).map { Candidate(it.toTrack(downloads[it.id]), SuggestionTier.LOCAL, matchesTaste = true) }
     }
 
     /**
