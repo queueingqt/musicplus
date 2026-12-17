@@ -6,15 +6,34 @@ package com.musicplus.app.data.curation
  * in Folk & Country goes to Pop before it goes to Electronic. Pure.
  */
 object SkipSwitch {
-    /** Skips in a row that make endless play move to another style, and again after each further this many. */
-    const val SKIPS_PER_SWITCH = 3
+    /** A skip this early is a full skip; one between this and [LISTENED_MS] counts [SLOW_WEIGHT]; a song heard longer starts the count over. */
+    const val FAST_MS = 5_000L
+    const val LISTENED_MS = 30_000L
+    const val SLOW_WEIGHT = 0.5
+
+    /** The count at which endless play changes style: two fast skips, or four slower ones. After it the next skip lands in the new style. */
+    const val SWITCH_AT = 2.0
 
     /**
-     * Whether the skip just seen, which made the run [run] long, is the one after which endless play should change style. That is the
-     * second of each three: the song now playing is the third the person will skip, and the one that skip lands on is what they will
-     * actually hear and may stop on, so it must already be in the new style (they cannot know what is queued).
+     * Counts skips for the style switch. A quick skip says "not this" and counts fully; a later one may only be about that song and counts
+     * half. The switch is due once the count reaches [SWITCH_AT] (the person's next skip is then the one that lands in the new style, which
+     * they cannot know is coming), after which the count starts again for a streak that goes on. Pure.
      */
-    fun due(run: Int): Boolean = run > 0 && run % SKIPS_PER_SWITCH == SKIPS_PER_SWITCH - 1
+    class Streak {
+        var count = 0.0
+            private set
+
+        /** A song was skipped after [heardMs]; true when endless play should change style now. */
+        fun onSkip(heardMs: Long): Boolean {
+            if (heardMs >= LISTENED_MS) { count = 0.0; return false }
+            count += if (heardMs < FAST_MS) 1.0 else SLOW_WEIGHT
+            if (count < SWITCH_AT) return false
+            count = 0.0
+            return true
+        }
+
+        fun reset() { count = 0.0 }
+    }
 
     /**
      * The style to move to from [current]: the cheapest family in [available] that is not [current] and has not been [tried] already
