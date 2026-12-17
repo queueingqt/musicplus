@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How many of the most listened-to songs endless play considers, and how many ids one history lookup asks for (SQLite allows 999 variables). */
 private const val MOST_PLAYED_CANDIDATES = 30
@@ -55,6 +56,9 @@ private const val SERVER_SUGGESTIONS_WAIT_MS = 3_000L
 
 /** How many downloaded songs endless play may replay from when nothing new can be found. */
 private const val REPLAY_DOWNLOADS = 60
+
+/** How long a switch of style waits for the first song of the new style before it gives up replacing the queued ones. */
+private const val NEW_STYLE_WAIT_MS = 20_000L
 
 /**
  * What screens talk to for playback, and where the playback behaviours are wired to the queue: [PlayQueue] owns the queue and the one
@@ -311,13 +315,23 @@ class PlaybackRepository(
         }
     }
 
-    /** A streak of skips: the songs queued after the playing one are of the style being skipped, so they go, and endless play fills the queue from [style] instead. */
+    /**
+     * A streak of skips: endless play now chooses from [style]. The songs already queued after the playing one are of the style being
+     * skipped, so they go, but only once the first song of the new style is in the queue: an empty queue while the new songs are chosen
+     * and fetched left a skip pressed meanwhile with nothing to go to (it stalled on the phone).
+     */
     private fun switchStyleAfterSkips(style: Family) {
         val now = playQueue.snapshot()
         if (!now.endlessPlay || now.queue.isEmpty()) return
         skipStyleFlow.value = style
-        for (i in now.queue.lastIndex downTo now.currentIndex + 1) playQueue.removeAt(i)
-        endlessPlayer.topUp()
+        val old = now.queue.drop(now.currentIndex + 1).mapTo(HashSet()) { it.id }
+        endlessPlayer.topUp(force = true)
+        scope.launch {
+            val arrived = withTimeoutOrNull(NEW_STYLE_WAIT_MS) {
+                state.first { s -> s.currentIndex >= 0 && s.queue.drop(s.currentIndex + 1).any { it.id !in old } }
+            }
+            if (arrived != null) playQueue.removeUpcomingWhenSettled(which = { it.id in old })
+        }
     }
 
     /** Back to any genre (null) without touching what is playing: the songs endless play adds from here on are chosen as before. */

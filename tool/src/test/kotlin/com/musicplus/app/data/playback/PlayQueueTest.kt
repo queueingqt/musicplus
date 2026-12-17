@@ -295,6 +295,23 @@ class PlayQueueTest {
         assertTrue(s.isPlaying)
     }
 
+    @Test
+    fun removingTheUpcomingSongsWhileAnAddIsUnderWayWaitsForItInsteadOfRebuildingThePlayer() = run {
+        queue.play(tracks(3), 1)
+        settled(3)
+        player.playFor(20_000)
+        val rebuilds = player.count("setMediaQueue")
+        sources.queueLatencyMs = 150
+        queue.addToQueue(listOf(track(3), track(4)))
+        var done = false
+        queue.removeUpcomingWhenSettled(then = { done = true })
+        until { done }
+        delay(60)
+        assertEquals(tracks(2).map { it.title }, player.heldTitles, "only the playing song and the ones before it are left")
+        assertEquals(rebuilds, player.count("setMediaQueue"), "the player was not handed a whole new list: ${player.calls}")
+        assertTrue(queue.snapshot().isPlaying)
+    }
+
     /** The position used to be read before the queue was resolved, so a slow resolve replayed the stretch that had played meanwhile. */
     @Test
     fun thePositionOfASwapIsReadAfterTheResolveNotBefore() = run {

@@ -107,11 +107,12 @@ class EndlessPlayer(
     }
 
     /** Asks for songs now, without waiting out a miss and without starting any of them: endless play was just switched on over a song that is playing. */
-    fun topUp() {
+    fun topUp(force: Boolean = false) {
         val s = snapshot()
         if (!s.endlessPlay || s.queue.isEmpty()) return
         gate.reset()
-        val wanted = EndlessPlay.wanted(s, playable)
+        // [force]: ask for a batch even though enough is queued, because what is queued is about to be replaced.
+        val wanted = if (force) EndlessPlay.BATCH else EndlessPlay.wanted(s, playable)
         if (wanted == 0 || !gate.tryStart(clockMs())) return
         scope.launch { request(s, wanted) }
     }

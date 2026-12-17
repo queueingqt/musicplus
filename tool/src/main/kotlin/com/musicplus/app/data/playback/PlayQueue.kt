@@ -768,6 +768,20 @@ class PlayQueue(
         QueueEdits.removeAt(session.value.queue, queueIndex(), index)?.let { apply(it) }
     }
 
+    /**
+     * Drops the songs after the one playing that match [which], once any song still being added has reached the player, then calls
+     * [then]. An edit made while an add is under way cannot be done in place and hands the player the whole list instead, which
+     * stalls what is playing and the skips pressed meanwhile; waiting for the add to land first keeps it a plain removal.
+     */
+    fun removeUpcomingWhenSettled(which: (Track) -> Boolean = { true }, then: () -> Unit = {}) {
+        scope.launch {
+            appendJob?.join()
+            val queue = session.value.queue
+            for (i in queue.lastIndex downTo queueIndex() + 1) if (which(queue[i])) removeAt(i)
+            then()
+        }
+    }
+
     /** Drops [serverId]'s upcoming songs, for a server that was removed and can no longer be fetched from. The playing song stays whichever server it is from. */
     fun removeServer(serverId: String) {
         QueueEdits.removeServer(session.value.queue, queueIndex(), serverId)?.let { apply(it) }
