@@ -244,6 +244,9 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
         val sleepTimerState by viewModel.sleepTimerState.collectAsState()
         val showArtwork by LocalAppState.current.settings.showAlbumArtwork.value.collectAsState()
         val track = state.currentTrack
+        val trackActions = rememberTrackActions(sealedActivity, lightContext)
+        // Holding the cover or the title opens the song's menu; tapping the cover still opens it full screen.
+        val openSongMenu: () -> Unit = { track?.let { trackActions.openAddToPlaylistMenu(it) } }
         val upcoming = state.upcomingTracks
 
         // Self-dismiss rather than show an empty "Nothing playing" screen —
@@ -342,9 +345,9 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                     modifier = Modifier
                         .let { m ->
                             if (showArtwork && albumArtId != null) {
-                                m.lightClickable { navigateTo(::AlbumArtScreen) }
+                                m.lightCombinedClickable(onClick = { navigateTo(::AlbumArtScreen) }, onLongClick = openSongMenu)
                             } else {
-                                m
+                                m.lightCombinedClickable(onClick = {}, onLongClick = openSongMenu)
                             }
                         }
                         .padding(vertical = 1f.gridUnitsAsDp()),
@@ -352,7 +355,7 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                 LightText(
                     text = track?.title ?: "Nothing playing",
                     variant = LightTextVariant.Heading,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().lightCombinedClickable(onClick = {}, onLongClick = openSongMenu),
                     align = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

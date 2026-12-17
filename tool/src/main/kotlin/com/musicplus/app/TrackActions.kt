@@ -37,6 +37,16 @@ class TrackActions(
         screen.navigateTo({ a -> ActionsMenuScreen(activity = a, subtitle = track.title, items = menuItems(track) + alsoOffer) })
     }
 
+    /** Long-press on the song that is playing (Now Playing's cover and title): a menu with just "Add to playlist". */
+    fun openAddToPlaylistMenu(track: Track) {
+        val addToPlaylist = ActionMenuItem(
+            icon = LightIcons.LIST,
+            label = "Add to playlist",
+            onSelect = ActionMenuSelection.Navigate { screen.navigateTo({ a -> PlaylistPickerScreen(a, track.id) }) },
+        )
+        screen.navigateTo({ a -> ActionsMenuScreen(activity = a, subtitle = track.title, items = listOf(addToPlaylist)) })
+    }
+
     /** The rows every track has: favorite, add to queue, add to a playlist, download (live while the menu is open). */
     fun menuItems(track: Track): List<ActionMenuItem> = listOf(
         favoriteActionItem(track.isFavorite) { favorite -> graph.syncQueueRepository.setTrackFavorite(track.id, favorite) },
