@@ -25,7 +25,7 @@ interface EndlessCuration {
  * playback repository, on its (main) scope; the heavy work is on other dispatchers inside [AnalysisScanner] and [CurationStore].
  *
  * Skips are logged always (that is how the inference is checked against real use) but only change what endless play does when the
- * "Learn from skips" setting is on.
+ * "Learn from skips" setting is on. That setting is experimental and has no switch in the app's Settings screen: it is off, and only a dev build turns it on.
  */
 class CurationCoordinator(
     private val scope: CoroutineScope,
