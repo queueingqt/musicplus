@@ -29,6 +29,18 @@ class VibeTest {
         assertEquals(Family.ELECTRONIC, Vibe.familyOf("Synth Pop"))
     }
 
+    @Test fun `breakbeat, boom bap, deathcore, choral, classique and a bare indie are placed, and indie keeps the family of its other word`() {
+        assertEquals(Family.ELECTRONIC, Vibe.familyOf("Breakbeat"))
+        assertEquals(Family.URBAN, Vibe.familyOf("Boom Bap"))
+        assertEquals(Family.ROCK, Vibe.familyOf("Deathcore"))
+        assertEquals(Family.SOPHISTICATED, Vibe.familyOf("Choral"))
+        assertEquals(Family.SOPHISTICATED, Vibe.familyOf("Classique"))
+        assertEquals(Family.ROCK, Vibe.familyOf("Indie"))
+        assertEquals(Family.ROOTS, Vibe.familyOf("Indie Folk"))
+        assertEquals(Family.POP, Vibe.familyOf("Indie Pop"))
+        assertEquals(Family.ELECTRONIC, Vibe.familyOf("Indie Electronic"))
+    }
+
     @Test fun `genres no source supports have no family`() {
         assertNull(Vibe.familyOf(null))
         assertNull(Vibe.familyOf(""))

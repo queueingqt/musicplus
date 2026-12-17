@@ -284,7 +284,11 @@ class PlayQueueTest {
         delay(60)
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
         assertEquals(rebuilds, player.count("setMediaQueue"), "an add is not a new list for the player: ${player.calls}")
-        assertEquals(listOf("addMediaItems(2147483647, 2)"), player.calls.drop(calledBefore), "only the add was said to the player")
+        assertEquals(
+            listOf("addMediaItems(2147483647, 1)", "addMediaItems(2147483647, 1)"),
+            player.calls.drop(calledBefore),
+            "only the adds were said to the player, one song at a time as each is ready",
+        )
         val s = queue.snapshot()
         assertEquals(1, s.currentIndex)
         assertEquals(20_000L, s.positionMs)

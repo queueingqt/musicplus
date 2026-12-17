@@ -5,6 +5,7 @@ import com.musicplus.app.data.AppLogger
 import com.musicplus.app.data.FetchGate
 import com.musicplus.app.data.ServerScope
 import com.musicplus.app.data.playerCanFetch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,6 +50,16 @@ interface SongSources {
 
     /** Every song of [tracks] (one is playing at [current]), or null when [stillWanted] turned false. See [TrackSources.resolveQueue]. */
     suspend fun resolveQueue(tracks: List<Track>, current: Int, stillWanted: () -> Boolean = { true }): List<SongSource>?
+
+    /**
+     * As [resolveQueue], but each song is passed to [onEach] (with its index) as soon as it is ready, in order, instead of all together
+     * when the slowest has arrived: the first can be played while the rest are still being fetched. Returns early when [stillWanted] turns false.
+     * The default waits for all of them, which is all a source with nothing to fetch needs.
+     */
+    suspend fun resolveQueueEach(tracks: List<Track>, current: Int, stillWanted: () -> Boolean = { true }, onEach: suspend (Int, SongSource) -> Unit) {
+        val all = resolveQueue(tracks, current, stillWanted) ?: return
+        all.forEachIndexed { index, source -> onEach(index, source) }
+    }
 }
 
 /**
@@ -132,6 +143,30 @@ class TrackSources(
         }
         if (!stillWanted()) return null
         return sources.map { it!! }
+    }
+
+    override suspend fun resolveQueueEach(tracks: List<Track>, current: Int, stillWanted: () -> Boolean, onEach: suspend (Int, SongSource) -> Unit) {
+        val kbps = streamKbps()
+        val fetchAhead = if (onWifi()) tracks.indices else current..(current + UP_NEXT_COUNT)
+        coroutineScope {
+            // All are fetched at once, as in resolveQueue; they are handed over in order, each when it and the ones before it are ready.
+            val pending = tracks.indices.map { index ->
+                async {
+                    if (!stillWanted()) return@async null
+                    val track = tracks[index]
+                    resolve(track, kbps, streamIfUncached = index !in fetchAhead) { priorityOf(track.id) ?: FetchGate.Priority.QUEUE }
+                }
+            }
+            try {
+                for (index in tracks.indices) {
+                    val source = pending[index].await() ?: return@coroutineScope
+                    if (!stillWanted()) return@coroutineScope
+                    onEach(index, source)
+                }
+            } finally {
+                pending.forEach { it.cancel() }
+            }
+        }
     }
 
     private suspend fun resolve(track: Track, kbps: Int?, streamIfUncached: Boolean, rank: () -> FetchGate.Priority): SongSource {

@@ -41,12 +41,14 @@ object Vibe {
         Family.ROOTS to listOf("country rock", "rock-n-roll", "rock'n'roll", "rock and roll", "rock & roll", "rockabilly"),
         Family.POP to listOf("soft rock", "adult contemporary", "quiet storm"),
         Family.ROCK to listOf("power pop"),
-        Family.ELECTRONIC to listOf("electro", "techno", "house", "trance", "dubstep", "drum and bass", "drum & bass", "dnb", "edm", "dance", "ambient", "new age", "downtempo", "chill", "idm", "synth"),
-        Family.ROCK to listOf("metal", "punk", "hardcore", "grunge", "alternative", "indie rock", "hard rock", "classic rock", "rock", "goth", "ska", "emo", "post-"),
-        Family.URBAN to listOf("hip hop", "hip-hop", "hiphop", "rap", "reggae", "funk", "latin", "salsa", "bossa", "samba", "r&b", "rnb", "soul", "acid jazz", "dancehall", "afrobeat", "reggaeton"),
+        Family.ELECTRONIC to listOf("electro", "techno", "house", "trance", "dubstep", "drum and bass", "drum & bass", "dnb", "edm", "dance", "ambient", "new age", "downtempo", "chill", "idm", "synth", "breakbeat"),
+        Family.ROCK to listOf("metal", "deathcore", "punk", "hardcore", "grunge", "alternative", "indie rock", "hard rock", "classic rock", "rock", "goth", "ska", "emo", "post-"),
+        Family.URBAN to listOf("hip hop", "hip-hop", "hiphop", "rap", "reggae", "funk", "latin", "salsa", "bossa", "samba", "r&b", "rnb", "soul", "acid jazz", "boom bap", "dancehall", "afrobeat", "reggaeton"),
         Family.ROOTS to listOf("country", "bluegrass", "folk", "americana", "singer", "celtic", "world", "roots", "acoustic", "gospel"),
-        Family.SOPHISTICATED to listOf("classical", "opera", "baroque", "orchestra", "symphon", "chamber", "piano", "jazz", "blues", "swing", "big band", "vocal"),
+        Family.SOPHISTICATED to listOf("classical", "classique", "choral", "opera", "baroque", "orchestra", "symphon", "chamber", "piano", "jazz", "blues", "swing", "big band", "vocal"),
         Family.POP to listOf("pop", "soft rock", "adult", "easy listening", "soundtrack", "score", "disco", "oldies"),
+        // Last on purpose: a bare "indie" is a scene more than a sound, so "Indie Folk", "Indie Pop" and "Indie Electronic" keep the family their other word gives. Rock is the judgement call.
+        Family.ROCK to listOf("indie"),
     )
 
     /** Genres no study the families come from covers; they stay unplaced rather than be guessed into a family (REPORT.md 2.4). */

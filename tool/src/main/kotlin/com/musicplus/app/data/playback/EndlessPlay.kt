@@ -15,7 +15,7 @@ import kotlin.random.Random
  */
 object EndlessPlay {
     /** Top up once fewer than this many playable songs are left after the current one. */
-    const val TOP_UP_WHEN_FEWER_THAN = 3
+    const val TOP_UP_WHEN_FEWER_THAN = 5
 
     /** How many songs one top-up adds: enough to be ahead of the player, few enough to stay editable and not flood the fetch scheduler. */
     const val BATCH = 5
@@ -91,7 +91,7 @@ class EndlessPlayGate {
     }
 
     companion object {
-        const val MIN_SPACING_MS = 5_000L
+        const val MIN_SPACING_MS = 1_500L
         const val FIRST_BACKOFF_MS = 30_000L
         const val MAX_BACKOFF_MS = 5 * 60_000L
     }

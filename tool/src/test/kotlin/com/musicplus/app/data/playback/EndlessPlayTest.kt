@@ -46,16 +46,16 @@ class EndlessPlayTest {
     }
 
     @Test
-    fun aTopUpStartsWhenFewerThanThreeSongsRemain() {
+    fun aTopUpStartsWhenFewerThanFiveSongsRemain() {
         assertEquals(EndlessPlay.BATCH, EndlessPlay.wanted(state(10, 9), all), "none ahead")
-        assertEquals(EndlessPlay.BATCH, EndlessPlay.wanted(state(10, 7), all), "two ahead")
-        assertEquals(0, EndlessPlay.wanted(state(10, 6), all), "three ahead is enough")
+        assertEquals(EndlessPlay.BATCH, EndlessPlay.wanted(state(10, 5), all), "four ahead")
+        assertEquals(0, EndlessPlay.wanted(state(10, 4), all), "five ahead is enough")
     }
 
     @Test
     fun songsThatCannotBePlayedDoNotCountAsAhead() {
-        // Three songs remain, but one of them cannot play: only two do.
-        assertEquals(EndlessPlay.BATCH, EndlessPlay.wanted(state(10, 6)) { it.id != "q8" })
+        // Five songs remain, but one of them cannot play: only four do.
+        assertEquals(EndlessPlay.BATCH, EndlessPlay.wanted(state(10, 4)) { it.id != "q8" })
     }
 
     // ---- not asking again too soon ----

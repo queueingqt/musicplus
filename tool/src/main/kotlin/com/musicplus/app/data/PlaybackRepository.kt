@@ -50,7 +50,7 @@ private const val MOST_PLAYED_CANDIDATES = 30
 private const val HISTORY_LOOKUP_CHUNK = 500
 
 /** How long endless play waits for the server's own suggestions before it goes on with the library's alone. */
-private const val SERVER_SUGGESTIONS_WAIT_MS = 6_000L
+private const val SERVER_SUGGESTIONS_WAIT_MS = 3_000L
 
 /**
  * What screens talk to for playback, and where the playback behaviours are wired to the queue: [PlayQueue] owns the queue and the one

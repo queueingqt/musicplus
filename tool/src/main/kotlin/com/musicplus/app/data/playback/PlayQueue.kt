@@ -644,14 +644,20 @@ class PlayQueue(
         session.update { it.copy(queue = it.queue + tracks) }
         val previous = appendJob
         appendJob = scope.launch {
+            var handedOver = 0
             try {
                 previous?.join()
-                val resolved = sources.resolveQueue(tracks, 0) { forEpoch == epoch } ?: return@launch
-                handOverLock.withLock {
-                    withContext(NonCancellable) {
-                        if (forEpoch != epoch) return@withContext
-                        player.addMediaItems(Int.MAX_VALUE, tracks.toItems(resolved))
-                        updateIf(forEpoch) { it.copy(streaming = it.streaming + streamingOf(tracks, resolved)) }
+                // Each song goes to the player as soon as it is on the phone (the ones before it first), not all together when the slowest
+                // has arrived: with endless play topping up while the person skips, the first of a batch can play seconds before the last.
+                sources.resolveQueueEach(tracks, 0, { forEpoch == epoch }) { index, source ->
+                    handOverLock.withLock {
+                        withContext(NonCancellable) {
+                            if (forEpoch != epoch) return@withContext
+                            val one = listOf(tracks[index])
+                            player.addMediaItems(Int.MAX_VALUE, one.toItems(listOf(source)))
+                            updateIf(forEpoch) { it.copy(streaming = it.streaming + streamingOf(one, listOf(source))) }
+                            handedOver = index + 1
+                        }
                     }
                 }
                 if (forEpoch == epoch) checkpoint()
@@ -659,9 +665,10 @@ class PlayQueue(
                 throw e
             } catch (e: Exception) {
                 AppLogger.e(TAG, "could not add to the queue", e)
+                val missing = tracks.drop(handedOver)
                 updateIf(forEpoch) { now ->
-                    // Take back what was shown, if nothing has been put after it; either way say why.
-                    val kept = if (now.queue.takeLast(tracks.size) == tracks) now.queue.dropLast(tracks.size) else now.queue
+                    // Take back what was shown and never reached the player, if nothing has been put after it; either way say why.
+                    val kept = if (missing.isNotEmpty() && now.queue.takeLast(missing.size) == missing) now.queue.dropLast(missing.size) else now.queue
                     now.copy(queue = kept, loadError = "Couldn't add to the queue: ${loadFailureReason(e)}")
                 }
             }
