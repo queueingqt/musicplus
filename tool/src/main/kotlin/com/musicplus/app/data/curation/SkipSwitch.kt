@@ -9,8 +9,12 @@ object SkipSwitch {
     /** Skips in a row that make endless play move to another style, and again after each further this many. */
     const val SKIPS_PER_SWITCH = 3
 
-    /** Whether the skip that made the run [run] long is one that should move to another style. */
-    fun due(run: Int): Boolean = run > 0 && run % SKIPS_PER_SWITCH == 0
+    /**
+     * Whether the skip just seen, which made the run [run] long, is the one after which endless play should change style. That is the
+     * second of each three: the song now playing is the third the person will skip, and the one that skip lands on is what they will
+     * actually hear and may stop on, so it must already be in the new style (they cannot know what is queued).
+     */
+    fun due(run: Int): Boolean = run > 0 && run % SKIPS_PER_SWITCH == SKIPS_PER_SWITCH - 1
 
     /**
      * The style to move to from [current]: the cheapest family in [available] that is not [current] and has not been [tried] already

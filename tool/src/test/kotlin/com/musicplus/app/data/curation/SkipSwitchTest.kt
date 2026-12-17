@@ -9,9 +9,9 @@ import kotlin.test.assertTrue
 class SkipSwitchTest {
     private val all = Family.entries
 
-    @Test fun `a switch is due at every third skip in a row`() {
-        assertFalse(SkipSwitch.due(1)); assertFalse(SkipSwitch.due(2))
-        assertTrue(SkipSwitch.due(3)); assertFalse(SkipSwitch.due(4)); assertTrue(SkipSwitch.due(6))
+    @Test fun `the song the third skip lands on is already in the new style`() {
+        assertFalse(SkipSwitch.due(1)); assertTrue(SkipSwitch.due(2))
+        assertFalse(SkipSwitch.due(3)); assertFalse(SkipSwitch.due(4)); assertTrue(SkipSwitch.due(5))
         assertFalse(SkipSwitch.due(0))
     }
 

@@ -56,6 +56,7 @@ class CurationCoordinator(
 
     /** The styles already moved through in this streak of skips, so it keeps moving on rather than going back. */
     private val triedStyles = HashSet<Family>()
+    private var quickSkips = 0
 
     fun start(state: Flow<PlaybackState>) {
         scope.launch {
@@ -123,7 +124,9 @@ class CurationCoordinator(
                     mood.onSkipped(reading)
                     val acted = learnFromSkips.first()
                     store.logSkip(SkipRecord(song.id, wallClockMs(), outcome.heardMs, outcome.durationMs, byEndless, step, famCost, hours, run, reading.weight, reading.songPenalty, reading.moodPenalty, acted))
-                    maybeSwitchStyle(run, songVibe?.family)
+                    // Only quick skips make a streak: a song heard for half a minute was listened to, and starts the count over.
+                    if (outcome.heardMs >= LISTENED_MS) { quickSkips = 0; endStreak() } else quickSkips++
+                    maybeSwitchStyle(quickSkips, songVibe?.family)
                     AppLogger.d(TAG, "skip \"${song.title}\" after ${outcome.heardMs / 1000}s of ${outcome.durationMs / 1000}s: endless=$byEndless step=${step?.let { "%.2f".format(it) }} fam=${famCost?.let { "%.2f".format(it) }} run=$run -> weight ${"%.2f".format(reading.weight)} song ${"%.2f".format(reading.songPenalty)} mood ${"%.2f".format(reading.moodPenalty)} acted=$acted")
                 }
             }
@@ -135,6 +138,7 @@ class CurationCoordinator(
     }
 
     private fun endStreak() {
+        quickSkips = 0
         if (triedStyles.isNotEmpty()) {
             triedStyles.clear()
             onStreakEnded()
@@ -171,6 +175,7 @@ class CurationCoordinator(
     }
 
     private companion object {
+        const val LISTENED_MS = 30_000L
         const val TAG = "Curation"
         const val PREFETCH = 4
     }
