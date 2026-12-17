@@ -70,6 +70,9 @@ class PlaybackRepository(
     private val gate: FetchGate,
     /** What has been listened to, and when: recorded as listens count, read by endless play. */
     private val playHistoryDao: PlayHistoryDao,
+    private val albumDao: AlbumDao,
+    private val curationStore: com.musicplus.app.data.curation.CurationStore,
+    private val analysisScanner: com.musicplus.app.data.curation.AnalysisScanner,
 ) {
     // Process-lifetime, same reasoning as AppGraph's own appScope: this repository is itself a process-lifetime singleton (see
     // PlaybackRepositoryHolder), so nothing here needs a narrower scope tied to any particular screen's composition.
@@ -108,7 +111,7 @@ class PlaybackRepository(
         scope = scope,
         isPlayable = { TrackAvailability.isPlayable(it) },
         notify = { NoteModal.show(it) },
-        onNewPlay = { listens.beginPlay() },
+        onNewPlay = { listens.beginPlay(); curation.beginPlay() },
         checkpoint = { scope.launch { persistScalarStateIfLoaded() } },
     )
 
@@ -134,8 +137,22 @@ class PlaybackRepository(
         }
     }
 
+    // Per-song volume, measured energy and the skip log (see data/curation). Needs the queue's state and, for the skip log, to ask endless
+    // play which songs it added; that is why the lambda reaches for [endlessPlayer], declared below.
+    private val curation: com.musicplus.app.data.curation.CurationCoordinator = com.musicplus.app.data.curation.CurationCoordinator(
+        scope = scope,
+        store = curationStore,
+        scanner = analysisScanner,
+        genreOfAlbums = { ids -> ids.chunked(HISTORY_LOOKUP_CHUNK).flatMap { albumDao.genreById(it) }.associate { it.id to it.genre } },
+        lastHeardAt = { id -> playHistoryDao.getByIds(listOf(id)).firstOrNull()?.lastPlayedAt },
+        normalizeVolume = appSettingsRepository.normalizeVolume,
+        learnFromSkips = appSettingsRepository.learnFromSkips,
+        setVolume = { playQueue.setVolume(it) },
+        addedByEndless = { endlessPlayer.addedByEndless(it) },
+    ).also { it.start(state) }
+
     // Endless play: tops the queue up from the library as it runs low. When to, which songs and how to add them are EndlessPlayer's.
-    private val endlessPlayer = EndlessPlayer(
+    private val endlessPlayer: EndlessPlayer = EndlessPlayer(
         scope = scope,
         history = { ids -> ids.chunked(HISTORY_LOOKUP_CHUNK).flatMap { playHistoryDao.getByIds(it) }.associate { it.songId to PlayStat(it.playCount, it.lastPlayedAt) } },
         source = combinedSource(
@@ -147,6 +164,7 @@ class PlaybackRepository(
         snapshot = { playQueue.snapshot() },
         addToQueue = { playQueue.addToQueue(it) },
         startAt = { playQueue.jumpToAsync(it) },
+        curation = curation,
     ).also { it.start(state) }
 
     /** The songs of the queue's server that have been listened to most, from the history: what the library's random sample would only hit by luck. */
@@ -334,6 +352,9 @@ object PlaybackRepositoryHolder {
                 appSettingsRepository = graph.appSettingsRepository,
                 gate = graph.fetchGate,
                 playHistoryDao = graph.playHistoryDao,
+                albumDao = graph.database.albumDao(),
+                curationStore = graph.curationStore,
+                analysisScanner = graph.analysisScanner,
             ).also { instance = it }
         }
 

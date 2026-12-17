@@ -72,6 +72,12 @@ class SettingsTest {
 
     @Test
     fun everySettingIsInTheListThatIsMirrored() {
-        assertEquals(6, Settings.all.size)
+        assertEquals(8, Settings.all.size)
+    }
+
+    @Test
+    fun theCurationSettingsDefaultToNormalizingOnAndLearningOff() {
+        assertEquals(true, Settings.normalizeVolume.default)
+        assertEquals(false, Settings.learnFromSkips.default)
     }
 }

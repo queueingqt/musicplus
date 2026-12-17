@@ -65,6 +65,10 @@ interface AlbumDao {
     @Query("SELECT * FROM albums WHERE id = :id")
     suspend fun getById(id: String): AlbumEntity?
 
+    /** Each of these albums' genre (null where it has none): the family endless play files a song under. */
+    @Query("SELECT id, genre FROM albums WHERE id IN (:ids)")
+    suspend fun genreById(ids: List<String>): List<AlbumGenre>
+
     /** The genres the library holds for these albums, for endless play's idea of what is being played. */
     @Query("SELECT DISTINCT genre FROM albums WHERE id IN (:ids) AND genre IS NOT NULL AND genre != ''")
     suspend fun genresOf(ids: List<String>): List<String>
@@ -560,3 +564,6 @@ interface ServerCleanupDao {
 
 /** One song in one playlist: [PlaylistDao.observeMemberships]'s row. */
 data class PlaylistMembership(val playlistId: String, val songId: String)
+
+/** One album's genre, as [AlbumDao.genreById] returns it. */
+data class AlbumGenre(val id: String, val genre: String?)

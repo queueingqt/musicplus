@@ -79,7 +79,13 @@ object Settings {
     /** Original by default: tapping Download already says "I want this offline", so the file's own quality is kept unless told otherwise. */
     val downloadQuality = Setting.kbps("download_quality_kbps", default = null)
 
-    val all: List<Setting<*>> = listOf(showAlbumArtwork, downloadedOnly, scrobbling, streamQualityWifi, streamQualityCellular, downloadQuality)
+    /** On by default: each song plays at a level that evens out loud and quiet ones (turned down only, never boosted). See [com.musicplus.app.data.curation.VolumeNormalization]. */
+    val normalizeVolume = Setting.flag("normalize_volume", default = true)
+
+    /** Off by default (experimental): endless play learns from songs it added that were skipped. Skips are logged on the phone either way, to check the idea against real use first. */
+    val learnFromSkips = Setting.flag("learn_from_skips", default = false)
+
+    val all: List<Setting<*>> = listOf(showAlbumArtwork, downloadedOnly, scrobbling, streamQualityWifi, streamQualityCellular, downloadQuality, normalizeVolume, learnFromSkips)
 
     /** Starts keeping every setting's warm copy current. */
     fun mirrorAll(dataStore: DataStore<Preferences>, scope: CoroutineScope) {

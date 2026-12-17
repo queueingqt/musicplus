@@ -25,6 +25,9 @@ interface QueuePlayer {
 
     suspend fun awaitReady(): Boolean
 
+    /** This player's own volume, 0..1 (turn down only; it does not touch the phone's volume). Used for per-song normalization. */
+    fun setVolume(volume: Float) {}
+
     fun setMediaQueue(items: List<LightAudioItem>, startIndex: Int, startPositionMs: Long = 0L)
 
     /**
@@ -61,6 +64,7 @@ class LightQueuePlayer(private val player: LightAudioPlayer) : QueuePlayer {
     override fun addMediaItems(index: Int, items: List<LightAudioItem>) = player.addMediaItems(index, items)
     override fun removeMediaItem(index: Int) = player.removeMediaItem(index)
     override fun moveMediaItem(fromIndex: Int, toIndex: Int) = player.moveMediaItem(fromIndex, toIndex)
+    override fun setVolume(volume: Float) { player.volume = volume }
     override fun play() = player.play()
     override fun pause() = player.pause()
     override fun seekTo(ms: Long) = player.seekTo(ms)

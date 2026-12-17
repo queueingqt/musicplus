@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Composition root. A single process-lifetime instance, built synchronously the
@@ -43,6 +44,8 @@ object AppGraph {
         val streamCache: StreamCache,
         val fetchGate: FetchGate,
         val playHistoryDao: PlayHistoryDao,
+        val curationStore: com.musicplus.app.data.curation.CurationStore,
+        val analysisScanner: com.musicplus.app.data.curation.AnalysisScanner,
         /** What screens read of the warm state, handed to them rather than reached for: see [AppState]. */
         val appState: AppState,
     )
@@ -245,6 +248,11 @@ object AppGraph {
         // process start, not just the first ever launch.
         scheduleSyncQueueJob(lightContext)
 
+        // Measures the songs the phone holds audio for, a few per run (see AnalysisScanner). Idempotent like the sync job above.
+        val curationStore = com.musicplus.app.data.curation.CurationStore(File(lightContext.filesDir, "curation.db"))
+        val analysisScanner = com.musicplus.app.data.curation.AnalysisScanner(curationStore, database.downloadDao())
+        com.thelightphone.sdk.LightWork.enqueuePeriodic(lightContext, com.musicplus.app.data.curation.ANALYSIS_JOB_KEY, repeatInterval = 15.minutes)
+
         // The near-instant path for the common case (the app is open when connectivity comes back) is AppLifecycle's: on every change to a
         // connected network it asks this to run. Each list refreshes on its own coroutine, so none makes the others (or the next reconnect)
         // wait; list pages also refresh when opened and ListRefresher skips a list already being refreshed, so the two do not double up.
@@ -328,6 +336,8 @@ object AppGraph {
             streamCache = streamCache,
             fetchGate = fetchGate,
             playHistoryDao = database.playHistoryDao(),
+            curationStore = curationStore,
+            analysisScanner = analysisScanner,
             appState = AppState.Default,
         )
     }

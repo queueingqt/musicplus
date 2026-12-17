@@ -2,6 +2,9 @@ package com.musicplus.app.data.playback
 
 import com.musicplus.app.PlaybackState
 import com.musicplus.app.Track
+import com.musicplus.app.data.curation.SongVibe
+import com.musicplus.app.data.curation.Vibe
+import com.musicplus.app.data.curation.VibeContext
 import kotlin.random.Random
 
 /**
@@ -102,7 +105,7 @@ enum class SuggestionTier(val weight: Double) {
 }
 
 /** A song that could be queued, and how it was found. [matchesTaste] is the source saying it is of a kind (a genre) the person has been playing lately; the ranker sees artists for itself. */
-data class Candidate(val track: Track, val tier: SuggestionTier, val matchesTaste: Boolean = false)
+data class Candidate(val track: Track, val tier: SuggestionTier, val matchesTaste: Boolean = false, val vibe: SongVibe? = null)
 
 /** What the history knows of one song: how many listens counted, and when the last one was (epoch ms). */
 data class PlayStat(val count: Int, val lastPlayedMs: Long)
@@ -128,6 +131,15 @@ object Suggestions {
     private const val FAVORITE_BONUS = 0.5
     private const val TASTE_BONUS = 0.4
     private const val JITTER = 0.3
+
+    /** With vibe matching the ranking has more to say, so the tie-break jitter is wider: variety between songs that fit equally. */
+    private const val VIBE_JITTER = 0.6
+
+    /** How much a unit of vibe cost (see [VibeContext.cost]) takes from a score; tier weights are 1 to 3, so a big step outweighs a tier. */
+    const val VIBE_WEIGHT = 2.0
+
+    /** What a unit of standing skip penalty takes from a score. */
+    const val SONG_PENALTY_WEIGHT = 2.0
 
     /** The most a song's popularity adds, reached at [POPULARITY_SATURATION] listens. */
     const val POPULARITY_BONUS = 1.0
@@ -158,6 +170,8 @@ object Suggestions {
         history: Map<String, PlayStat> = emptyMap(),
         nowMs: Long = 0L,
         random: Random = Random.Default,
+        /** Matching of genre families and energy to the song before, when there is something to match with (see [VibeContext]); null leaves the ranking as it was. */
+        vibe: VibeContext? = null,
     ): List<Track> {
         if (count <= 0) return emptyList()
         val taste = queue.takeLast(TASTE_WINDOW)
@@ -170,20 +184,31 @@ object Suggestions {
             val have = best[c.track.id]
             if (have == null || c.tier.weight > have.tier.weight) best[c.track.id] = c
         }
+        val jitter = if (vibe != null) VIBE_JITTER else JITTER
         val scored = best.values.map { c ->
-            var score = c.tier.weight + random.nextDouble() * JITTER + historyAdjustment(history[c.track.id], nowMs)
+            var score = c.tier.weight + random.nextDouble() * jitter + historyAdjustment(history[c.track.id], nowMs)
             if (c.track.isFavorite) score += FAVORITE_BONUS
             if (c.matchesTaste || artistKey(c.track) in tasteArtists) score += TASTE_BONUS
+            if (vibe != null) score -= SONG_PENALTY_WEIGHT * vibe.songPenalty(c.track.id)
             c to score
-        }.sortedByDescending { it.second }.map { it.first }.toMutableList()
+        }.sortedByDescending { it.second }.toMutableList()
 
         val chosen = ArrayList<Track>(count)
         val run = ArrayDeque<Track>(queue.takeLast(MAX_SAME_ARTIST_IN_A_ROW))
+        var before: SongVibe? = vibe?.start
         while (chosen.size < count) {
-            val next = scored.firstOrNull { !wouldRepeat(run, it.track) } ?: break
+            val next = if (vibe == null) {
+                scored.firstOrNull { !wouldRepeat(run, it.first.track) }
+            } else {
+                // Each pick is matched against the one before it, and the drifting target moves a little for every song: a batch of five
+                // is a path, not five independent draws.
+                val target = vibe.nextTarget()
+                scored.filter { !wouldRepeat(run, it.first.track) }.maxByOrNull { (c, score) -> score - VIBE_WEIGHT * vibe.cost(before, c.vibe, target) }
+            } ?: break
             scored.remove(next)
-            chosen += next.track
-            run.addLast(next.track)
+            before = next.first.vibe ?: before
+            chosen += next.first.track
+            run.addLast(next.first.track)
             if (run.size > MAX_SAME_ARTIST_IN_A_ROW) run.removeFirst()
         }
         return chosen

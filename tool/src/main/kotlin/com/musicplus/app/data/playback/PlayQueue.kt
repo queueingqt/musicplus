@@ -865,6 +865,9 @@ class PlayQueue(
         }
     }
 
+    /** The player's own volume (per-song normalization); see [QueuePlayer.setVolume]. */
+    fun setVolume(volume: Float) = player.setVolume(volume)
+
     /** Pauses if playing, and says whether it did: a sleep timer firing after a manual pause stays paused. */
     fun pauseIfPlaying(): Boolean {
         if (!player.isPlaying.value) return false

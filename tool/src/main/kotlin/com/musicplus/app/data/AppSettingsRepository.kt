@@ -28,6 +28,12 @@ class AppSettingsRepository(private val dataStore: DataStore<Preferences>) {
     val showAlbumArtwork: Flow<Boolean> = Settings.showAlbumArtwork.observe(dataStore)
     suspend fun setShowAlbumArtwork(enabled: Boolean) = Settings.showAlbumArtwork.set(dataStore, enabled)
 
+    val normalizeVolume: Flow<Boolean> = Settings.normalizeVolume.observe(dataStore)
+    suspend fun setNormalizeVolume(enabled: Boolean) = Settings.normalizeVolume.set(dataStore, enabled)
+
+    val learnFromSkips: Flow<Boolean> = Settings.learnFromSkips.observe(dataStore)
+    suspend fun setLearnFromSkips(enabled: Boolean) = Settings.learnFromSkips.set(dataStore, enabled)
+
     val downloadedOnly: Flow<Boolean> = Settings.downloadedOnly.observe(dataStore)
     suspend fun setDownloadedOnly(enabled: Boolean) = Settings.downloadedOnly.set(dataStore, enabled)
 

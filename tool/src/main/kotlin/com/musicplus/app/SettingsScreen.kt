@@ -76,6 +76,18 @@ class SettingsScreenViewModel(
         viewModelScope.launch { appSettingsRepository.setDownloadedOnly(!downloadedOnly.value) }
     }
 
+    val normalizeVolume: StateFlow<Boolean> = appState.settings.normalizeVolume.value
+
+    fun toggleNormalizeVolume() {
+        viewModelScope.launch { appSettingsRepository.setNormalizeVolume(!normalizeVolume.value) }
+    }
+
+    val learnFromSkips: StateFlow<Boolean> = appState.settings.learnFromSkips.value
+
+    fun toggleLearnFromSkips() {
+        viewModelScope.launch { appSettingsRepository.setLearnFromSkips(!learnFromSkips.value) }
+    }
+
     val scrobblingEnabled: StateFlow<Boolean> = appState.settings.scrobbling.value
 
     fun toggleScrobbling() {
@@ -112,6 +124,8 @@ class SettingsScreen(activity: SealedLightActivity) : LightScreen<Unit, Settings
         val showAlbumArtwork by viewModel.showAlbumArtwork.collectAsState()
         val downloadedOnly by viewModel.downloadedOnly.collectAsState()
         val scrobblingEnabled by viewModel.scrobblingEnabled.collectAsState()
+        val normalizeVolume by viewModel.normalizeVolume.collectAsState()
+        val learnFromSkips by viewModel.learnFromSkips.collectAsState()
         val scrobblingError by viewModel.scrobblingError.collectAsState()
         val pendingSyncCount by viewModel.pendingSyncCount.collectAsState()
 
@@ -136,6 +150,18 @@ class SettingsScreen(activity: SealedLightActivity) : LightScreen<Unit, Settings
                     isOn = downloadedOnly,
                     onToggle = { viewModel.toggleDownloadedOnly() },
                     subtitle = "Lists show only what is on this phone",
+                )
+                ToggleRow(
+                    label = "Normalize volume",
+                    isOn = normalizeVolume,
+                    onToggle = { viewModel.toggleNormalizeVolume() },
+                    subtitle = "Turns loud songs down toward a common level",
+                )
+                ToggleRow(
+                    label = "Learn from skips",
+                    isOn = learnFromSkips,
+                    onToggle = { viewModel.toggleLearnFromSkips() },
+                    subtitle = "Experimental: endless play adapts to songs you skip",
                 )
                 LightText(
                     text = "Quality Settings",

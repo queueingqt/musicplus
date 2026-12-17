@@ -3,6 +3,7 @@ package com.musicplus.app.data.playback
 import com.musicplus.app.PlaybackState
 import com.musicplus.app.Track
 import com.musicplus.app.data.AppLogger
+import com.musicplus.app.data.curation.EndlessCuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -63,10 +64,15 @@ class EndlessPlayer(
     private val gate: EndlessPlayGate = EndlessPlayGate(),
     /** Starts the queue's song at this index: used only by [rescue], when the player has stopped and something new can take over. */
     private val startAt: (Int) -> Unit = {},
+    /** Matches suggestions to the music before them (genre family, energy) and, when asked to, to the person's skips. Null: ranking as before. */
+    private val curation: EndlessCuration? = null,
 ) {
     /** What was added lately, so a song the person took out of the queue is not put straight back. Newest last. */
     private val recent = ArrayDeque<String>()
     private var wasOn = false
+
+    /** Whether endless play put this song on the queue (as opposed to the person): what the skip log needs to know. */
+    fun addedByEndless(id: String): Boolean = id in recent
 
     fun start(state: Flow<PlaybackState>): Job = scope.launch { state.collect { onState(it) } }
 
@@ -98,10 +104,16 @@ class EndlessPlayer(
         val basedOn = s.queue.lastOrNull()?.id
         var added = 0
         try {
-            val candidates = source.candidates(s.queue)
+            var candidates = source.candidates(s.queue)
+            var vibe = null as com.musicplus.app.data.curation.VibeContext?
+            if (curation != null && candidates.isNotEmpty()) {
+                val vibes = curation.vibes(candidates.map { it.track } + s.queue.takeLast(1))
+                candidates = candidates.map { it.copy(vibe = vibes[it.track.id]) }
+                vibe = curation.context(s.queue, candidates.map { it.track.id })
+            }
             val stats = history(candidates.mapTo(HashSet()) { it.track.id })
             // Not what is about to play or just played (the queue), nor what was added lately and may have been taken out on purpose.
-            val picks = Suggestions.pick(candidates, s.queue, EndlessPlay.alreadyThere(s) + recent, wanted, playable, stats, wallClockMs(), random)
+            val picks = Suggestions.pick(candidates, s.queue, EndlessPlay.alreadyThere(s) + recent, wanted, playable, stats, wallClockMs(), random, vibe)
             val now = snapshot()
             if (!now.endlessPlay || now.queue.lastOrNull()?.id != basedOn) {
                 gate.cancel() // the queue is not the one these were chosen for

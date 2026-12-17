@@ -12,6 +12,8 @@ class SettingsState(
     val streamQualityWifi: WarmedFlow<Int?> = Settings.streamQualityWifi.warm,
     val streamQualityCellular: WarmedFlow<Int?> = Settings.streamQualityCellular.warm,
     val downloadQuality: WarmedFlow<Int?> = Settings.downloadQuality.warm,
+    val normalizeVolume: WarmedFlow<Boolean> = Settings.normalizeVolume.warm,
+    val learnFromSkips: WarmedFlow<Boolean> = Settings.learnFromSkips.warm,
 )
 
 /** What a row needs to know about the audio the phone holds, apart from the servers. */
