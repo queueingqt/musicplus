@@ -245,8 +245,8 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
         val showArtwork by LocalAppState.current.settings.showAlbumArtwork.value.collectAsState()
         val track = state.currentTrack
         val trackActions = rememberTrackActions(sealedActivity, lightContext)
-        // Holding the cover or the title opens the song's menu; tapping the cover still opens it full screen.
-        val openSongMenu: () -> Unit = { track?.let { trackActions.openAddToPlaylistMenu(it) } }
+        // Holding the cover or the title opens the playlist picker for the song; tapping the cover still opens it full screen.
+        val openSongMenu: () -> Unit = { track?.let { trackActions.openPlaylistPicker(it) } }
         val upcoming = state.upcomingTracks
 
         // Self-dismiss rather than show an empty "Nothing playing" screen —
