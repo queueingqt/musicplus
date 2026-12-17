@@ -100,6 +100,16 @@ class EndlessPlayer(
         scope.launch { request(s, EndlessPlay.BATCH, startFirst = true) }
     }
 
+    /** Asks for songs now, without waiting out a miss and without starting any of them: the person changed what endless play should draw from. */
+    fun topUp() {
+        val s = snapshot()
+        if (!s.endlessPlay || s.queue.isEmpty()) return
+        gate.reset()
+        val wanted = EndlessPlay.wanted(s, playable)
+        if (wanted == 0 || !gate.tryStart(clockMs())) return
+        scope.launch { request(s, wanted) }
+    }
+
     private suspend fun request(s: PlaybackState, wanted: Int, startFirst: Boolean = false) {
         val basedOn = s.queue.lastOrNull()?.id
         var added = 0
