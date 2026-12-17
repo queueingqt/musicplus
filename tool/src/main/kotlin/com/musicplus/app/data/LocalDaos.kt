@@ -69,6 +69,13 @@ interface AlbumDao {
     @Query("SELECT id, genre FROM albums WHERE id IN (:ids)")
     suspend fun genreById(ids: List<String>): List<AlbumGenre>
 
+    /** Every genre the shown servers' albums carry, with how many albums, biggest first: endless play's "choose a genre" list. Spellings that differ only in case are one. */
+    @Query(
+        "SELECT MIN(genre) AS genre, COUNT(*) AS albums FROM albums WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) " +
+            "AND genre IS NOT NULL AND genre != '' GROUP BY genre COLLATE NOCASE ORDER BY albums DESC, genre COLLATE NOCASE",
+    )
+    suspend fun genreCounts(serverIds: List<String>): List<GenreCount>
+
     /** The genres the library holds for these albums, for endless play's idea of what is being played. */
     @Query("SELECT DISTINCT genre FROM albums WHERE id IN (:ids) AND genre IS NOT NULL AND genre != ''")
     suspend fun genresOf(ids: List<String>): List<String>
@@ -144,6 +151,13 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) ORDER BY RANDOM() LIMIT :limit")
     suspend fun randomIn(serverIds: List<String>, limit: Int): List<TrackEntity>
+
+    // Endless play locked to one genre (LibraryRepository.endlessSeedsIn / genreCandidates): the songs of albums filed under it, on any shown server.
+    @Query(
+        "SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} IN (:serverIds) " +
+            "AND albumId IN (SELECT id FROM albums WHERE genre = :genre COLLATE NOCASE) ORDER BY RANDOM() LIMIT :limit",
+    )
+    suspend fun randomByGenreIn(serverIds: List<String>, genre: String, limit: Int): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<TrackEntity>
@@ -598,3 +612,6 @@ interface CurationDao {
     @Query("SELECT * FROM skips WHERE songPenalty > 0 AND songId IN (:ids)")
     suspend fun penalisingSkips(ids: List<String>): List<SkipEntity>
 }
+
+/** A genre as the albums spell it, and how many albums carry it, as [AlbumDao.genreCounts] returns it. */
+data class GenreCount(val genre: String, val albums: Int)

@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 private const val SEARCH_TIMEOUT_MS = 6_000L
 
 private const val SEED_CHOICES = 20
+private const val GENRE_CANDIDATES = 120
 private const val SIMILAR_SONGS_WANTED = 20
 private const val SIMILAR_SONGS_ENOUGH = 10
 private const val SIMILAR_ARTISTS_WANTED = 3
@@ -423,6 +424,21 @@ class LibraryRepository(
             AppLogger.e("LibraryRepository", "getTopSongs(\"$artistName\") failed", e)
             emptyList()
         }
+    }
+
+    /** The genres the shown servers' albums carry, most albums first, for endless play's "choose a genre". */
+    suspend fun genres(): List<GenreCount> = albumDao.genreCounts(withPhone.first())
+
+    /** Songs of [genre] to start an endless play from, any shown server, in random order: the caller takes the first that can be played now. */
+    suspend fun endlessSeedsIn(genre: String): List<Track> {
+        val downloads = downloadRepository.byId()
+        return trackDao.randomByGenreIn(withPhone.first(), genre, SEED_CHOICES).map { it.toTrack(downloads[it.id]) }
+    }
+
+    /** Endless play locked to [genre]: only songs of albums in it, from the shown servers (the server's own "similar" suggestions carry no genre, so they are not used). */
+    suspend fun genreCandidates(genre: String): List<Candidate> {
+        val downloads = downloadRepository.byId()
+        return trackDao.randomByGenreIn(withPhone.first(), genre, GENRE_CANDIDATES).map { Candidate(it.toTrack(downloads[it.id]), SuggestionTier.LOCAL, matchesTaste = true) }
     }
 
     /**

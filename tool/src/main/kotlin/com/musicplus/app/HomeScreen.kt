@@ -97,7 +97,7 @@ class HomeScreen(private val activity: SealedLightActivity) : LightScreen<Unit, 
                                 val content = LightThemeTokens.colors.content
                                 remember(drawable, content) { TintedPainter(drawable, content) }
                             },
-                            onClick = { playbackRepository(activity, lightContext).startEndlessPlayAsync { navigateTo(::PlayerScreen) } },
+                            onClick = { playbackRepository(activity, lightContext).startEndlessPlayAsync { navigateTo(::EndlessStartScreen) } },
                             contentDescription = "Endless play",
                         )
                     } else {
