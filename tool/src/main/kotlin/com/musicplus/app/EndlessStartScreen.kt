@@ -48,7 +48,7 @@ class EndlessStartScreenViewModel(private val playback: PlaybackRepository, priv
  * Where Home's infinity button lands: music is already playing (the button started it). One short list of broad styles, no further menus;
  * the mini-player shows what is playing, and tapping it opens Now Playing, which is how the song is accepted. Picking a style plays a song of
  * it now and holds endless play to that style; "Any genre" lifts the hold and leaves the song playing. Either closes the menu and opens Now Playing, as
- * the countdown in the corner does after 10 seconds without scrolling.
+ * the countdown in the corner does after 15 seconds without scrolling.
  */
 class EndlessStartScreen(private val sealedActivity: SealedLightActivity) :
     LightScreen<Boolean, EndlessStartScreenViewModel>(sealedActivity) {
@@ -107,4 +107,4 @@ class EndlessStartScreen(private val sealedActivity: SealedLightActivity) :
 }
 
 /** How long the endless play menu waits, without scrolling, before it opens Now Playing. */
-private const val AUTO_EXIT_SECONDS = 10
+private const val AUTO_EXIT_SECONDS = 15
