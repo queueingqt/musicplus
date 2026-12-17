@@ -299,22 +299,13 @@ class PlaybackRepository(
     fun clearEndlessStyle() { endlessGenreFlow.value = null }
 
     /**
-     * Endless play held to [style]. With a song playing it is not cut off: it plays on, the songs queued after it (of the old taste) are dropped,
-     * and endless play fills the queue from the style, choosing against the song that is playing. With nothing playing, a song of the style
-     * starts at once. [onStarted] runs once that is under way. With nothing playable in the style the person is told and nothing changes.
+     * Endless play held to [style]: starts a song of it at once (the queue is replaced, as starting anything new does) and from then on endless
+     * play adds only songs of that style. [onStarted] runs once the song is going. With no playable song in the genre the person is told and
+     * nothing changes.
      */
     fun startEndlessInStyleAsync(style: Family, onStarted: () -> Unit) {
         scope.launch {
             playQueue.awaitQueueRestored()
-            val now = playQueue.snapshot()
-            if (now.queue.isNotEmpty() && now.isPlaying) {
-                endlessGenreFlow.value = style
-                playQueue.setEndlessPlay(true)
-                for (i in now.queue.lastIndex downTo now.currentIndex + 1) playQueue.removeAt(i)
-                endlessPlayer.topUp()
-                onStarted()
-                return@launch
-            }
             val seed = libraryRepository.endlessSeedsIn(style).firstOrNull { TrackAvailability.isPlayable(it) }
             if (seed == null) {
                 NoteModal.show("No ${style.label} song can be played right now")
