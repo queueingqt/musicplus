@@ -269,27 +269,31 @@ class PlaybackRepository(
     fun setEndlessPlay(enabled: Boolean) = playQueue.setEndlessPlay(enabled)
 
     /**
-     * Home's "Endless play": turns it on, and when nothing is queued starts from a favorite (else any song) of the servers shown, so
-     * the person does not have to pick a first song. [onStarted] runs once there is a song for Now Playing to show (it would dismiss
-     * itself on an empty queue). With nothing to start from the person is told, and endless play is left as it was. A queue that is
-     * already there is kept, and played if it is not playing (paused, or restored at launch with nothing loaded): whatever the state, the
-     * press leaves music playing. Only this does that after a clear; clearing never restarts music by itself.
+     * Pressing endless play, from Home or from Now Playing (turning it on):
+     *  - **something is playing**: it plays on, the songs queued after it are dropped, and endless play picks what follows from that song;
+     *  - **nothing is playing** (empty, paused, or restored and not started): the queue is cleared and a song is picked and started: a song
+     *    of the style when one is chosen, else a favorite or any song of the servers shown.
+     * [onStarted] runs once there is a song for Now Playing to show (it would dismiss itself on an empty queue). With nothing to start from the
+     * person is told, and endless play is left as it was.
      */
     fun startEndlessPlayAsync(onStarted: () -> Unit) {
         scope.launch {
             playQueue.awaitQueueRestored()
-            if (playQueue.snapshot().queue.isEmpty()) {
-                val seed = libraryRepository.endlessSeeds().firstOrNull { TrackAvailability.isPlayable(it) }
+            val now = playQueue.snapshot()
+            if (now.queue.isNotEmpty() && now.isPlaying) {
+                playQueue.setEndlessPlay(true)
+                for (i in now.queue.lastIndex downTo now.currentIndex + 1) playQueue.removeAt(i)
+                endlessPlayer.topUp()
+            } else {
+                val style = endlessGenreFlow.value
+                val seeds = if (style != null) libraryRepository.endlessSeedsIn(style) else libraryRepository.endlessSeeds()
+                val seed = seeds.firstOrNull { TrackAvailability.isPlayable(it) }
                 if (seed == null) {
                     NoteModal.show("Nothing to start from: the library is empty or its servers can't be reached")
                     return@launch
                 }
                 playQueue.setEndlessPlay(true)
-                playQueue.playAsync(listOf(seed), 0)
-            } else {
-                playQueue.setEndlessPlay(true)
-                // A queue that is there but not playing (paused, or just restored with nothing loaded) starts: the icon means "play endlessly".
-                if (!playQueue.snapshot().isPlaying) playQueue.togglePlayPause()
+                playQueue.playAsync(listOf(seed), 0) // replaces the queue
             }
             onStarted()
         }

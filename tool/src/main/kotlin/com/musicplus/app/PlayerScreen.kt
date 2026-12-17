@@ -199,7 +199,7 @@ class PlayerScreenViewModel(
 
     fun toggleShuffle() = playback.setShuffle(!state.value.shuffle)
 
-    fun toggleEndlessPlay() = playback.setEndlessPlay(!state.value.endlessPlay)
+    fun toggleEndlessPlay() = if (state.value.endlessPlay) playback.setEndlessPlay(false) else playback.startEndlessPlayAsync {}
 
     fun cycleRepeatMode() {
         val next = when (state.value.repeatMode) {
