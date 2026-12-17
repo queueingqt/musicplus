@@ -147,6 +147,13 @@ class LibraryRepository(
         }
     }
 
+    /** The songs whose files are downloaded to the phone, up to [limit] at random: what endless play can still replay when no server answers. */
+    suspend fun downloadedCandidates(limit: Int): List<Candidate> {
+        val ids = downloadRepository.byId().values.filter { it.status == DownloadStatus.COMPLETE }.map { it.songId }.shuffled().take(limit)
+        if (ids.isEmpty()) return emptyList()
+        return getTracksByIds(ids).map { Candidate(it, SuggestionTier.LOCAL) }
+    }
+
     /** See [ServerRefresh.run]: shared by every `refresh*` function below, each just names itself (for the failure log) and does its own fetch-then-upsert as [action]. */
     private suspend fun refresh(label: String, ownerId: String? = null, action: suspend (MusicApi) -> Unit) = serverRefresh.run(label, ownerId, action)
 

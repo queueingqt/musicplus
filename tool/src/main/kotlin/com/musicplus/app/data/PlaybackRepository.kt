@@ -53,6 +53,9 @@ private const val HISTORY_LOOKUP_CHUNK = 500
 /** How long endless play waits for the server's own suggestions before it goes on with the library's alone. */
 private const val SERVER_SUGGESTIONS_WAIT_MS = 3_000L
 
+/** How many downloaded songs endless play may replay from when nothing new can be found. */
+private const val REPLAY_DOWNLOADS = 60
+
 /**
  * What screens talk to for playback, and where the playback behaviours are wired to the queue: [PlayQueue] owns the queue and the one
  * SDK player behind it (so nothing here touches the player), and each behaviour is its own module in `data/playback`: listens
@@ -183,6 +186,7 @@ class PlaybackRepository(
         addToQueue = { playQueue.addToQueue(it) },
         startAt = { playQueue.jumpToAsync(it) },
         curation = curation,
+        replay = { s -> libraryRepository.downloadedCandidates(REPLAY_DOWNLOADS) + s.queue.take(s.currentIndex.coerceAtLeast(0)).map { Candidate(it, SuggestionTier.LOCAL) } },
     ).also { it.start(state) }
 
     /** The songs of the queue's server that have been listened to most, from the history: what the library's random sample would only hit by luck. */

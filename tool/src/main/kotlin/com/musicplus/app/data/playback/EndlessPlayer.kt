@@ -66,6 +66,12 @@ class EndlessPlayer(
     private val startAt: (Int) -> Unit = {},
     /** Matches suggestions to the music before them (genre family, energy) and, when asked to, to the person's skips. Null: ranking as before. */
     private val curation: EndlessCuration? = null,
+    /**
+     * Songs that can be played again when nothing new can: what the phone holds (downloads) and what has already played in this queue.
+     * Asked only when the source gave nothing that could be added, so the music carries on (offline, or a library played through)
+     * instead of stopping; the history still puts the songs heard longest ago first.
+     */
+    private val replay: suspend (PlaybackState) -> List<Candidate> = { emptyList() },
 ) {
     /** What was added lately, so a song the person took out of the queue is not put straight back. Newest last. */
     private val recent = ArrayDeque<String>()
@@ -123,11 +129,22 @@ class EndlessPlayer(
             }
             val stats = history(candidates.mapTo(HashSet()) { it.track.id })
             // Not what is about to play or just played (the queue), nor what was added lately and may have been taken out on purpose.
-            val picks = Suggestions.pick(candidates, s.queue, EndlessPlay.alreadyThere(s) + recent, wanted, playable, stats, wallClockMs(), random, vibe)
+            var picks = Suggestions.pick(candidates, s.queue, EndlessPlay.alreadyThere(s) + recent, wanted, playable, stats, wallClockMs(), random, vibe)
             val now = snapshot()
             if (!now.endlessPlay || now.queue.lastOrNull()?.id != basedOn) {
                 gate.cancel() // the queue is not the one these were chosen for
                 return
+            }
+            var replayed = false
+            if (picks.isEmpty()) {
+                // Nothing new: play something again rather than stop. Only the songs about to play and the current one are held back.
+                val again = replay(s)
+                if (again.isNotEmpty()) {
+                    val ahead = s.queue.drop(s.currentIndex.coerceAtLeast(0)).mapTo(HashSet()) { it.id }
+                    val againStats = history(again.mapTo(HashSet()) { it.track.id })
+                    picks = Suggestions.pick(again, s.queue, ahead, wanted, playable, againStats, wallClockMs(), random)
+                    replayed = picks.isNotEmpty()
+                }
             }
             if (picks.isNotEmpty()) {
                 addToQueue(picks)
@@ -137,7 +154,7 @@ class EndlessPlayer(
                     if (index >= 0) startAt(index)
                 }
                 picks.forEach { remember(it.id) }
-                AppLogger.d(TAG, "endless play added ${picks.size}: ${picks.joinToString { it.title }}")
+                AppLogger.d(TAG, "endless play ${if (replayed) "replayed" else "added"} ${picks.size}: ${picks.joinToString { it.title }}")
             } else {
                 AppLogger.d(TAG, "endless play found nothing to add (${candidates.size} candidate(s))")
             }

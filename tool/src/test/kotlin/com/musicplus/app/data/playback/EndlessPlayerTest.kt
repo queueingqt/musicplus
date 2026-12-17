@@ -33,6 +33,7 @@ class EndlessPlayerTest {
         var stats: Map<String, PlayStat> = emptyMap()
         var wall = 1_000_000_000L
         val started = mutableListOf<Int>()
+        var replayable: List<Candidate> = emptyList()
         val player = EndlessPlayer(
             scope = scope,
             source = { asked++; candidates(it) },
@@ -47,6 +48,7 @@ class EndlessPlayerTest {
             wallClockMs = { wall },
             random = Random(1),
             startAt = { started += it },
+            replay = { replayable },
         ).also { it.start(state) }
 
         suspend fun settle() = delay(80)
@@ -102,6 +104,26 @@ class EndlessPlayerTest {
         state.value = state.value.copy(positionMs = 2)
         settle()
         assertEquals(2, asked, "and tries again once the wait is over")
+    }
+
+    @Test
+    fun whenNothingNewCanBePlayedItReplaysWhatHasPlayedInsteadOfStopping() = rig(queueSize = 4, index = 3) {
+        candidates = { emptyList() }
+        // q0..q2 already played; q3 is the song playing now, so it is never replayed back to back.
+        replayable = state.value.queue.map { Candidate(it, SuggestionTier.LOCAL) } + cands("d1", "d2")
+        settle()
+        val ids = added.single().map { it.id }
+        assertTrue(ids.isNotEmpty(), "it added something to play")
+        assertTrue("s:q3" !in ids, "not the song that is playing")
+        assertTrue(ids.all { it in replayable.map { c -> c.track.id } }, "only songs that can be replayed")
+    }
+
+    @Test
+    fun newSongsAreStillPreferredToReplays() = rig(queueSize = 4, index = 3) {
+        candidates = { cands("n1", "n2", "n3", "n4", "n5") }
+        replayable = state.value.queue.map { Candidate(it, SuggestionTier.LOCAL) }
+        settle()
+        assertTrue(added.single().all { it.id.startsWith("s:n") }, "replays are only the fallback")
     }
 
     @Test
