@@ -36,8 +36,15 @@ class ErrorRecoveryTest {
     @Test
     fun aFailureAtTheStartOfASongIsRetriedOnce() {
         assertEquals(Recovery.Retry, decide(s = state(listOf("a"), 0, positionMs = 800)))
-        assertEquals(Recovery.None, decide(s = state(listOf("a"), 0, positionMs = 800), now = 1_010_000), "within the cooldown")
+        assertEquals(Recovery.GiveUp(track("a")), decide(s = state(listOf("a"), 0, positionMs = 800), now = 1_010_000), "failed again right after its retry")
         assertEquals(Recovery.Retry, decide(s = state(listOf("a"), 0, positionMs = 800), now = 1_031_000), "after the cooldown")
+    }
+
+    @Test
+    fun afterGivingUpASongWithNoCopyIsSkippedAndOneThatStillPlaysIsLeftAlone() {
+        val s = state(listOf("a", "b"), 0)
+        assertEquals(Recovery.Skip(track("a"), SkipMove.To(1)), recovery.skipPast(s, RepeatMode.OFF) { it.id == "b" })
+        assertEquals(Recovery.None, recovery.skipPast(s, RepeatMode.OFF, everythingPlays))
     }
 
     @Test

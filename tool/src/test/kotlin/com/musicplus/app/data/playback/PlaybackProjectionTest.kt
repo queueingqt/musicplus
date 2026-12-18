@@ -82,7 +82,7 @@ class PlaybackProjectionTest {
     @Test
     fun aPlayerErrorWinsOverALoadErrorAndEitherIsShown() {
         val error = LightAudioError(LightAudioErrorKind.Source, "ERROR_CODE_IO_UNSPECIFIED", 1)
-        assertEquals("Source: ERROR_CODE_IO_UNSPECIFIED", project(session(Hold.WHOLE, loadError = "later"), player(index = 1, error = error)).errorMessage)
+        assertEquals("couldn't reach the song (is the server or VPN connected?)", project(session(Hold.WHOLE, loadError = "later"), player(index = 1, error = error)).errorMessage)
         assertEquals("Couldn't load", project(session(Hold.NOTHING, loadError = "Couldn't load"), player()).errorMessage)
     }
 }

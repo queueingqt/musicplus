@@ -27,6 +27,13 @@ sealed interface Recovery {
 
     /** Play the current song again once, after [RETRY_DELAY_MS]. */
     data object Retry : Recovery
+
+    /**
+     * The song failed to start again right after its one retry, with an error that does not say why (Tailscale off gives a plain
+     * `ERROR_CODE_IO_UNSPECIFIED`). Its server cannot be reached for practical purposes: the caller records that, and if the phone has no
+     * copy either, [ErrorRecovery.skipPast] moves on.
+     */
+    data class GiveUp(val track: Track) : Recovery
 }
 
 const val RETRY_DELAY_MS = 750L
@@ -66,9 +73,15 @@ class ErrorRecovery {
         val fileGone = "FILE_NOT_FOUND" in fault.diagnostic
         if (!fileGone && s.positionMs > RETRY_MAX_POSITION_MS) return Recovery.None
         val last = lastRetryAtMs[track.id]
-        if (last != null && nowMs - last < RETRY_COOLDOWN_MS) return Recovery.None
+        if (last != null && nowMs - last < RETRY_COOLDOWN_MS) return if (fileGone) Recovery.None else Recovery.GiveUp(track)
         lastRetryAtMs[track.id] = nowMs
         return Recovery.Retry
+    }
+
+    /** The move for a song that failed twice at its start and whose server was then recorded as unreachable. */
+    fun skipPast(s: PlaybackState, repeat: RepeatMode, playable: (Track) -> Boolean): Recovery {
+        val track = s.currentTrack ?: return Recovery.None
+        return if (playable(track)) Recovery.None else Recovery.Skip(track, skipMove(s, repeat, playable))
     }
 
     private fun skipMove(s: PlaybackState, repeat: RepeatMode, playable: (Track) -> Boolean): SkipMove {

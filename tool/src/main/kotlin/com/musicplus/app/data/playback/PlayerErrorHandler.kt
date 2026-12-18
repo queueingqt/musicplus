@@ -45,6 +45,13 @@ class PlayerErrorHandler(
         if (track != null && recovery.indicatesUnreachableServer(fault)) ServerScope.serverOf(track.id)?.let(onServerUnreachable)
         when (val decision = recovery.decide(fault, s, s.repeatMode, isPlayable, nowMs())) {
             Recovery.None -> {}
+            is Recovery.GiveUp -> {
+                // Failed again right after its retry, and the error does not say why: treat its server as unreachable (it is re-checked
+                // every 30 s and by any request that succeeds), so a song with no copy on the phone is skipped instead of sitting on an error.
+                ServerScope.serverOf(decision.track.id)?.let(onServerUnreachable)
+                val next = recovery.skipPast(s, s.repeatMode, isPlayable)
+                if (next is Recovery.Skip) skip(next, s.queue)
+            }
             is Recovery.Skip -> skip(decision, s.queue)
             Recovery.Retry -> {
                 AppLogger.d(TAG, "auto-retrying ${track?.id} once after $diagnostic")

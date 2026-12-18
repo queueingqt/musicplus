@@ -39,6 +39,13 @@ internal fun loadFailureReason(e: Throwable): String = when {
     else -> e.message ?: e.toString()
 }
 
+/** What Now Playing says for a player error: plain words for the failures a person can do something about, the player's own text otherwise. */
+internal fun playerErrorText(kind: String, diagnostic: String): String = when {
+    "FILE_NOT_FOUND" in diagnostic -> "this song's file is missing"
+    kind == "Source" && ("IO_" in diagnostic) -> "couldn't reach the song (is the server or VPN connected?)"
+    else -> "$kind: $diagnostic"
+}
+
 /**
  * The album art a caller already had in hand when it started a play (an album screen passes its own album's), kept with the album it
  * is for. Now Playing shows it on the first frame, where looking the art up by album id needs an async lookup and flashed the song's own
@@ -139,7 +146,7 @@ internal fun project(s: Session, p: PlayerReading): PlaybackState {
         repeatMode = s.repeatMode,
         endlessPlay = s.endlessPlay,
         // A real playback failure (bad stream URL, auth, unsupported format) used to look the same as "still loading".
-        errorMessage = p.error?.let { "${it.kind}: ${it.diagnostic}" } ?: s.loadError,
+        errorMessage = p.error?.let { playerErrorText(it.kind.toString(), it.diagnostic) } ?: s.loadError,
         isLoading = s.loading && !shownPlaying,
     )
 }
