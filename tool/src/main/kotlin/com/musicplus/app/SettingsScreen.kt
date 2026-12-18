@@ -150,14 +150,7 @@ class SettingsScreen(activity: SealedLightActivity) : LightScreen<Unit, Settings
                     onToggle = { viewModel.toggleNormalizeVolume() },
                     subtitle = "Turns loud songs down toward a common level",
                 )
-                LightText(
-                    text = "Quality Settings",
-                    variant = LightTextVariant.Copy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .lightClickable { navigateTo(::QualitySettingsScreen) }
-                        .padding(vertical = 1f.gridUnitsAsDp()),
-                )
+                SettingsMenuRow(label = "Quality Settings", onClick = { navigateTo(::QualitySettingsScreen) })
                 // On by default (see Settings.scrobbling) — this one sends
                 // listening history to a linked Last.fm/ListenBrainz account,
                 // relayed via the Navidrome server itself. [scrobblingError] surfaces the real server error

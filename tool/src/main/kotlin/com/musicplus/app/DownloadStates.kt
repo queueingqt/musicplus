@@ -8,6 +8,7 @@ import com.thelightphone.sdk.ui.LightIcons
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /**
  * Everything about how a download looks and behaves to the person, in one file: the state table (what each [DownloadStatus] of a song
@@ -137,11 +138,7 @@ suspend fun toggleTrackListDownload(
             TrackListDownloadState.NONE
         }
         TrackListDownloadState.NONE, TrackListDownloadState.SOME -> {
-            val completeIds = downloadRepository.observeAll().first()
-                .filter { it.status == DownloadStatus.COMPLETE }
-                .map { it.songId }
-                .toSet()
-            currentTracks.filter { it.id !in completeIds }.forEach { downloadRepository.enqueue(it) }
+            enqueueMissing(currentTracks, downloadRepository)
             TrackListDownloadState.IN_PROGRESS
         }
     }
@@ -176,6 +173,12 @@ fun trackListDownloadActionItem(
     },
 )
 
+/** The download row for an album or playlist's menu: it shows the list's state as it changes, and a tap toggles the download. [noun] is "album" or "playlist". */
+fun SelfLoadingTrackList.downloadActionItem(noun: String, downloadRepository: DownloadRepository): ActionMenuItem {
+    fun item(state: TrackListDownloadState) = trackListDownloadActionItem(noun, state) { toggleDownload(downloadRepository) }
+    return item(TrackListDownloadState.NONE).copy(liveUpdates = observeDownloadState(downloadRepository).map { item(it) })
+}
+
 /**
  * Bulk "download entire artist" — reached from ArtistListScreen's long-press
  * menu (moved there from a standalone row on ArtistDetailScreen itself,
@@ -196,12 +199,17 @@ suspend fun downloadEntireArtist(
     downloadRepository: DownloadRepository,
     artistId: String,
 ) {
+    val tracks = libraryRepository.observeAlbumsByArtist(artistId).first().flatMap { album ->
+        SelfLoadingTrackList.forAlbum(libraryRepository, album.id).tracks()
+    }
+    enqueueMissing(tracks, downloadRepository)
+}
+
+/** Starts a download of every one of [tracks] that is not already COMPLETE: the one rule for "download these" (a list's toggle and "download entire artist" both use it). */
+private suspend fun enqueueMissing(tracks: List<Track>, downloadRepository: DownloadRepository) {
     val completeIds = downloadRepository.observeAll().first()
         .filter { it.status == DownloadStatus.COMPLETE }
         .map { it.songId }
         .toSet()
-    val tracks = libraryRepository.observeAlbumsByArtist(artistId).first().flatMap { album ->
-        SelfLoadingTrackList.forAlbum(libraryRepository, album.id).tracks()
-    }
     tracks.filter { it.id !in completeIds }.forEach { downloadRepository.enqueue(it) }
 }

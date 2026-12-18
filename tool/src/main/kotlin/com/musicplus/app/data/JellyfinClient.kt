@@ -54,7 +54,7 @@ class JellyfinClient(
     /** The engine, so a test can point this at a server of its own. */
     httpClient: HttpClient? = null,
 ) : java.io.Closeable {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = defaultJson
     private val server = ServerHttp(httpClient ?: newJsonHttpClient(json), onReachable)
     private val http: HttpClient get() = server.http
 
@@ -63,9 +63,6 @@ class JellyfinClient(
     private val baseUrl: String = config.baseUrl.trimEnd('/')
 
     val userId: String get() = config.userId
-    companion object {
-        private const val API_CALL_TIMEOUT_MS = 60_000L
-    }
 
     private fun tokenHeader() = "MediaBrowser Token=\"${config.accessToken}\""
 
@@ -174,7 +171,7 @@ class JellyfinClient(
  * the server's own Dashboard -> Devices on every single login.
  */
 suspend fun authenticateJellyfin(baseUrl: String, username: String, password: String, deviceId: String, appVersion: String): Result<JellyfinAuthResult> {
-    val client = newJsonHttpClient(Json { ignoreUnknownKeys = true })
+    val client = newJsonHttpClient()
     val trimmedUrl = baseUrl.trimEnd('/')
     return client.use {
         authenticate(it, trimmedUrl, username, password, deviceId, appVersion)

@@ -87,7 +87,7 @@ class SubsonicClient(
     httpClient: HttpClient? = null,
 ) : java.io.Closeable {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = defaultJson
 
     private val server = ServerHttp(httpClient ?: newJsonHttpClient(json), onReachable)
     private val http: HttpClient get() = server.http
@@ -110,14 +110,6 @@ class SubsonicClient(
         private const val CLIENT_ID = "Music+"
         private val SALT_CHARS = ('a'..'z') + ('A'..'Z') + ('0'..'9')
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
-
-        /**
-         * Whole-call limit for an ordinary API request or a cover image — the
-         * client itself has no total cap (see [newJsonHttpClient]), so anything
-         * that is supposed to be quick says so here. Generous on purpose: a
-         * 500-album page from a busy server can take well over the old 15 s.
-         */
-        private const val API_CALL_TIMEOUT_MS = 60_000L
     }
 
     private fun randomSalt(length: Int = 12): String =

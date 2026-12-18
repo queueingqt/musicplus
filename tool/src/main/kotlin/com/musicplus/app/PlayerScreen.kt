@@ -398,7 +398,7 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                                 range = 0f..state.durationMs.toFloat().coerceAtLeast(0f),
                             )
                             contentDescription =
-                                "Playback position ${formatDuration(state.positionMs)} of ${formatDuration(state.durationMs)}"
+                                "Playback position ${formatClock(state.positionMs)} of ${formatClock(state.durationMs)}"
                         },
                 ) {
                     LightProgressBar(
@@ -407,7 +407,7 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                     )
                 }
                 LightText(
-                    text = "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}",
+                    text = "${formatClock(state.positionMs)} / ${formatClock(state.durationMs)}",
                     variant = LightTextVariant.Fine,
                 )
 
@@ -563,13 +563,6 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
             }
         }
     }
-}
-
-private fun formatDuration(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
 }
 
 /**

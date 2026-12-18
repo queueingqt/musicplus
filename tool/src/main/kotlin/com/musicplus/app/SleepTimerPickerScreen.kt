@@ -82,7 +82,7 @@ class SleepTimerPickerScreen(private val sealedActivity: SealedLightActivity) :
                 // much is actually left.
                 when {
                     countdown != null -> LightText(
-                        text = "Pausing in ${formatSleepTimerRemaining(countdown.remainingMs)}",
+                        text = "Pausing in ${formatClock(countdown.remainingMs)}",
                         variant = LightTextVariant.Fine,
                         lighten = true,
                         modifier = Modifier.padding(bottom = 0.5f.gridUnitsAsDp()),
@@ -153,11 +153,3 @@ class SleepTimerPickerScreen(private val sealedActivity: SealedLightActivity) :
         }
     }
 }
-
-private fun formatSleepTimerRemaining(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
-}
-

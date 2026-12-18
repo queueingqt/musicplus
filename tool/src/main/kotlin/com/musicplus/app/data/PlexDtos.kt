@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
  * under a name that depends on what was asked: `Directory` for library sections, `Metadata` for anything with a rating key, `Hub`
  * for search. Plex omits fields rather than nulling them, so everything here has a default.
  */
-internal val plexJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+internal val plexJson = Json(from = defaultJson) { coerceInputValues = true }
 
 @Serializable
 data class PlexResponse(@SerialName("MediaContainer") val container: PlexContainer = PlexContainer())

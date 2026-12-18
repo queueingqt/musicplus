@@ -17,6 +17,15 @@ private const val CONNECT_TIMEOUT_MS = 15_000L
  */
 private const val IDLE_TIMEOUT_MS = 60_000L
 
+/** The JSON setup every server client reads with: unknown fields are ignored, so a server newer than this app still answers. */
+val defaultJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * Whole-call limit for an ordinary API request or a cover image: the client itself has no total cap (see [newJsonHttpClient]), so anything
+ * that is supposed to be quick says so. Generous on purpose: a 500-album page from a busy server can take well over the old 15 s.
+ */
+const val API_CALL_TIMEOUT_MS = 60_000L
+
 /**
  * Shared Ktor client construction: the `HttpClient(CIO) { install(ContentNegotiation) { json(...) } }`
  * shape every client here uses — confirmed live, 2026-09-18 architecture review.
@@ -35,7 +44,7 @@ private const val IDLE_TIMEOUT_MS = 60_000L
  * API calls that should be quick set their own limit per request instead — see
  * [SubsonicClient.call].
  */
-fun newJsonHttpClient(json: Json = Json { ignoreUnknownKeys = true }): HttpClient =
+fun newJsonHttpClient(json: Json = defaultJson): HttpClient =
     HttpClient(CIO) {
         install(ContentNegotiation) { json(json) }
         engine { requestTimeout = 0 } // 0 = no total cap; see the doc above

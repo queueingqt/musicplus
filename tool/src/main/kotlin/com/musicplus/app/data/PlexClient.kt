@@ -219,7 +219,6 @@ class PlexClient(
     companion object {
         private const val TAG = "PlexClient"
         private const val JSON = "application/json"
-        private const val API_CALL_TIMEOUT_MS = 60_000L
         private const val PROBE_TIMEOUT_MS = 4_000L
 
         /** Items per request: one round trip on most libraries, and small enough that a track listing's media detail fits in memory. */
