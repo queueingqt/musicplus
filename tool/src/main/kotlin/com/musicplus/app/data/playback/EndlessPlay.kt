@@ -58,6 +58,12 @@ class EndlessPlayGate {
     private var retryAtMs = 0L
     private var backoffMs = 0L
 
+    /** True while a request is running: nothing else may start, and its end is when to look again. */
+    val busy: Boolean get() = inFlight
+
+    /** How long from [nowMs] until a request may start again (0 when one may now); the wait out of a miss, or the spacing after a success. */
+    fun waitMs(nowMs: Long): Long = (retryAtMs - nowMs).coerceAtLeast(0L)
+
     /** True if a request may start now; if so the caller must report [finished]. */
     fun tryStart(nowMs: Long): Boolean {
         if (inFlight || nowMs < retryAtMs) return false

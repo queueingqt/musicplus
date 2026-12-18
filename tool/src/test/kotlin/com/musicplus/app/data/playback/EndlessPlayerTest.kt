@@ -35,6 +35,9 @@ class EndlessPlayerTest {
         val started = mutableListOf<Int>()
         var replayable: List<Candidate> = emptyList()
         var playableChecks = 0
+        val waits = mutableListOf<Long>()
+        val release = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val availability = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         var playableNow: (Track) -> Boolean = { true }
         val player = EndlessPlayer(
             scope = scope,
@@ -51,6 +54,8 @@ class EndlessPlayerTest {
             random = Random(1),
             startAt = { started += it },
             replay = { replayable },
+            availabilityChanges = availability,
+            wait = { ms -> waits += ms; release.receive() },
         ).also { it.start(state) }
 
         suspend fun settle() = delay(80)
@@ -77,15 +82,16 @@ class EndlessPlayerTest {
         assertEquals(before, playableChecks, "40 position ticks within a second looked at nothing")
     }
 
-    /** What can be played changes without the queue changing (a server drops, a download finishes), so it is looked at again now and then. */
+    /** What can be played changes without the queue changing (a server drops, a copy goes), and that is announced, not polled for. */
     @Test
-    fun aSongAheadBecomingUnplayableIsNoticedWithoutAQueueChange() = rig(queueSize = 8, index = 0) {
+    fun aSongAheadBecomingUnplayableIsNoticedWhenAvailabilityChanges() = rig(queueSize = 8, index = 0) {
         candidates = { cands("a", "b", "c", "d", "e") }
         settle()
         assertEquals(0, asked, "seven ahead, all playable")
         playableNow = { false }
-        now += EndlessPlayer.RECHECK_MS + 1
-        state.value = state.value.copy(positionMs = 5_000L)
+        settle()
+        assertEquals(0, asked, "nothing announced, so nothing looked at")
+        availability.emit(Unit)
         settle()
         assertEquals(1, asked, "nothing ahead can be played any more: top up")
     }
@@ -125,8 +131,9 @@ class EndlessPlayerTest {
         state.value = state.value.copy(positionMs = 1) // another state: still low, but it just missed
         settle()
         assertEquals(1, asked, "it waits")
+        assertEquals(listOf(EndlessPlayGate.FIRST_BACKOFF_MS + 1), waits, "and sets one timer for the end of the wait, not a poll")
         now = EndlessPlayGate.FIRST_BACKOFF_MS
-        state.value = state.value.copy(positionMs = 2)
+        release.send(Unit)
         settle()
         assertEquals(2, asked, "and tries again once the wait is over")
     }

@@ -10,7 +10,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -72,6 +74,10 @@ class EndlessPlayer(
      * instead of stopping; the history still puts the songs heard longest ago first.
      */
     private val replay: suspend (PlaybackState) -> List<Candidate> = { emptyList() },
+    /** Emits whenever what can be played changes without the queue changing (a server goes or comes back, a stream copy appears or is dropped). */
+    private val availabilityChanges: Flow<Unit> = emptyFlow(),
+    /** Waits [ms] (the gate's wait out of a miss); a test hands in one it controls. */
+    private val wait: suspend (Long) -> Unit = { delay(it) },
 ) {
     /** What was added lately, so a song the person took out of the queue is not put straight back. Newest last. */
     private val recent = ArrayDeque<String>()
@@ -80,29 +86,50 @@ class EndlessPlayer(
     /** Whether endless play put this song on the queue (as opposed to the person): what the skip log needs to know. */
     fun addedByEndless(id: String): Boolean = id in recent
 
-    fun start(state: Flow<PlaybackState>): Job = scope.launch { state.collect { onState(it) } }
+    fun start(state: Flow<PlaybackState>): Job = scope.launch {
+        launch { availabilityChanges.collect { evaluate(snapshot()) } }
+        state.collect { onState(it) }
+    }
 
     private var lastQueue: List<Track>? = null
     private var lastIndex = -1
     private var lastPlaying = false
     private var lastEndless = false
-    private var lastLookMs = Long.MIN_VALUE
 
     private fun onState(s: PlaybackState) {
+        // The state arrives with every position tick (four a second), and "how many playable songs are ahead" looks at the disk for each of
+        // them. That can only change when the queue, the song or play/pause does (here), or when what can be played does without any of
+        // them (a server drops, a copy appears or goes): [availabilityChanges] says so, and calls [evaluate] itself.
+        val changed = s.queue !== lastQueue || s.currentIndex != lastIndex || s.isPlaying != lastPlaying || s.endlessPlay != lastEndless
+        if (!changed) return
+        lastQueue = s.queue; lastIndex = s.currentIndex; lastPlaying = s.isPlaying; lastEndless = s.endlessPlay
+        evaluate(s)
+    }
+
+    private fun evaluate(s: PlaybackState) {
         if (s.endlessPlay != wasOn) {
             wasOn = s.endlessPlay
             gate.reset() // switched on (or off): a miss from before is no reason to wait
         }
-        // The state arrives with every position tick (four a second), and "how many playable songs are ahead" looks at the disk for each of
-        // them. It can only change when the queue, the song or play/pause changes, or when what can be played does (a server drops, a
-        // download finishes): so it is read again on those, and otherwise every RECHECK_MS.
-        val now = clockMs()
-        val changed = s.queue !== lastQueue || s.currentIndex != lastIndex || s.isPlaying != lastPlaying || s.endlessPlay != lastEndless
-        if (!changed && now - lastLookMs < RECHECK_MS) return
-        lastQueue = s.queue; lastIndex = s.currentIndex; lastPlaying = s.isPlaying; lastEndless = s.endlessPlay; lastLookMs = now
         val wanted = EndlessPlay.wanted(s, playable)
-        if (wanted == 0 || !gate.tryStart(clockMs())) return
+        if (wanted == 0) return
+        if (!gate.tryStart(clockMs())) {
+            if (!gate.busy) scheduleRetry() // waiting out a miss or the spacing: nothing else will wake this up, a request that is running will
+            return
+        }
         scope.launch { request(s, wanted) }
+    }
+
+    private var retry: Job? = null
+
+    /** Looks again when the gate's wait is over. One timer at most; it is not polling, it ends after one look. */
+    private fun scheduleRetry() {
+        if (retry?.isActive == true) return
+        retry = scope.launch {
+            wait(gate.waitMs(clockMs()) + 1)
+            retry = null
+            evaluate(snapshot())
+        }
     }
 
     /**
@@ -179,6 +206,7 @@ class EndlessPlayer(
             AppLogger.e(TAG, "endless play could not choose songs", e)
         }
         gate.finished(added, clockMs())
+        if (added == 0) scheduleRetry() // a miss: the queue has not changed, so only the clock says when to try again
     }
 
     private fun remember(id: String) {
@@ -190,7 +218,5 @@ class EndlessPlayer(
         private const val TAG = "EndlessPlayer"
         private const val REMEMBERED = 30
 
-        /** How often the songs ahead are looked at again when nothing about the queue has changed: what can be played can, without it. */
-        const val RECHECK_MS = 2_000L
     }
 }

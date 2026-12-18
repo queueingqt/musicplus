@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -190,6 +191,7 @@ class PlaybackRepository(
         addToQueue = { playQueue.addToQueue(it) },
         startAt = { playQueue.jumpToAsync(it) },
         curation = curation,
+        availabilityChanges = merge(ServerStandingNow.changes.map { }, TrackAvailability.streamCopies.map { }),
         replay = { s -> libraryRepository.downloadedCandidates(REPLAY_DOWNLOADS) + s.queue.take(s.currentIndex.coerceAtLeast(0)).map { Candidate(it, SuggestionTier.LOCAL) } },
     ).also { it.start(state) }
 
