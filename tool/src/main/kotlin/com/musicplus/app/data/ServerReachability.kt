@@ -32,6 +32,11 @@ class ServerReachability(
         if (!reachable) startRechecking()
     }
 
+    /** Asks [serverId] again now if it is marked down, for a person who is about to need it: the answer is recorded like any request's. */
+    suspend fun recheckIfDown(serverId: String) {
+        if (serverId in down.value) recheck(serverId)
+    }
+
     /** Asks every server that is down again right away (the network just came back). */
     fun recheckNow() {
         scope.launch { for (id in down.value.toList()) recheck(id) }

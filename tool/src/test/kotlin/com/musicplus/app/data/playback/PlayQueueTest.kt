@@ -31,9 +31,12 @@ class PlayQueueTest {
         val notes = mutableListOf<String>()
         var newPlays = 0
         var checkpoints = 0
+        val rechecked = mutableListOf<String>()
+        var onRecheck: () -> Unit = {}
         val queue = PlayQueue(
             player, sources, scope,
             isPlayable = { playable(it) }, notify = { notes += it }, onNewPlay = { newPlays++ }, checkpoint = { checkpoints++ },
+            recheckServer = { rechecked += it; onRecheck() },
             timing = FAST,
         ).also { it.restoreFinished() }
 
@@ -194,6 +197,26 @@ class PlayQueueTest {
         assertEquals(listOf("t1"), player.swaps.first(), "the first song that can be played is the one started")
         assertEquals(1, queue.snapshot().currentIndex)
         assertEquals(1, notes.size)
+        assertTrue("Skipped" in notes.single())
+    }
+
+    @Test
+    fun aSongThatLooksUnreachableIsTriedAgainOnTapAndPlaysIfItsServerAnswers() = run {
+        playable = { false }
+        onRecheck = { playable = { true } } // the VPN is back: the ping got an answer
+        queue.play(tracks(3), 0)
+        assertEquals(listOf("a"), rechecked)
+        assertEquals(listOf("t0"), player.swaps.first(), "the song that was tapped is the one started")
+        assertEquals(0, queue.snapshot().currentIndex)
+        assertTrue(notes.isEmpty(), "nothing was skipped")
+    }
+
+    @Test
+    fun aSongWhoseServerStillDoesNotAnswerIsSkippedAfterTheRecheck() = run {
+        playable = { it.id != "a:0" }
+        queue.play(tracks(3), 0)
+        assertEquals(listOf("a"), rechecked)
+        assertEquals(1, queue.snapshot().currentIndex)
         assertTrue("Skipped" in notes.single())
     }
 

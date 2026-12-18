@@ -182,6 +182,8 @@ class PlayQueue(
     private val onNewPlay: () -> Unit,
     /** The queue or the position settled: worth saving now rather than at the next periodic save. */
     private val checkpoint: () -> Unit,
+    /** Asks the server of a song that looks unreachable whether it is, right now (a ping, which records the answer); [isPlayable] is read again after. */
+    private val recheckServer: suspend (serverId: String) -> Unit = {},
     private val timing: Timing = Timing(),
 ) {
     class Timing(
@@ -325,8 +327,23 @@ class PlayQueue(
         launchPlay(tracks, requestedIndex, albumArtId)
     }
 
+    private var recheckBeforePlay: Job? = null
+
     private fun launchPlay(tracks: List<Track>, requestedIndex: Int, albumArtId: String?): Job? {
         if (tracks.isEmpty()) return null
+        recheckBeforePlay?.cancel()
+        val wanted = tracks[requestedIndex.coerceIn(0, tracks.lastIndex)]
+        val serverId = ServerScope.serverOf(wanted.id)
+        if (serverId == null || isPlayable(wanted)) return beginPlay(tracks, requestedIndex, albumArtId)
+        // The song looks unreachable (its server was marked down, perhaps a while ago: nothing is asking it, so nothing would mark it up
+        // again soon, see ServerReachability). Ask now, briefly, before skipping past it: the VPN may be back.
+        return scope.launch {
+            withTimeoutOrNull(RECHECK_BEFORE_PLAY_MS) { recheckServer(serverId) }
+            beginPlay(tracks, requestedIndex, albumArtId)?.join()
+        }.also { recheckBeforePlay = it }
+    }
+
+    private fun beginPlay(tracks: List<Track>, requestedIndex: Int, albumArtId: String?): Job? {
         val requested = requestedIndex.coerceIn(0, tracks.lastIndex)
         // A song that cannot be played (its server is off or unreachable, nothing on the phone) is not started: the first one after
         // it that can be is.
@@ -1024,6 +1041,7 @@ class PlayQueue(
      * seconds could put the queue back after "Clear all local data").
      */
     fun reset() {
+        recheckBeforePlay?.cancel()
         supersede()
         player.pause()
         session.value = Session()
@@ -1035,6 +1053,8 @@ class PlayQueue(
     fun release() = player.release()
 
     private companion object {
+        /** The longest a tap on a song that looks unreachable waits for its server to answer before the song is skipped. */
+        const val RECHECK_BEFORE_PLAY_MS = 3_000L
         const val SETTLE_WAIT_MS = 4_000L
         const val SETTLE_POLL_MS = 50L
         const val TAG = "PlayQueue"

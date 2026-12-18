@@ -76,6 +76,7 @@ class PlaybackRepository(
     audio: LightAudio,
     private val apiHolder: ApiLookup,
     private val onServerUnreachable: (serverId: String) -> Unit,
+    private val recheckServer: suspend (serverId: String) -> Unit = {},
     streamCache: StreamCache,
     private val libraryRepository: LibraryRepository,
     queueDao: QueueDao,
@@ -129,6 +130,7 @@ class PlaybackRepository(
         notify = { NoteModal.show(it) },
         onNewPlay = { listens.beginPlay(); curation.beginPlay() },
         checkpoint = { scope.launch { persistScalarStateIfLoaded() } },
+        recheckServer = recheckServer,
     )
 
     val state: Flow<PlaybackState> = playQueue.state
@@ -386,6 +388,7 @@ object PlaybackRepositoryHolder {
                 audio = com.thelightphone.sdk.audio.DefaultLightAudio(sealedActivity),
                 apiHolder = graph.apiHolder,
                 onServerUnreachable = { graph.apiHolder.reachability?.report(it, false) },
+                recheckServer = { graph.apiHolder.reachability?.recheckIfDown(it) },
                 streamCache = graph.streamCache,
                 libraryRepository = graph.libraryRepository,
                 queueDao = graph.database.queueDao(),
