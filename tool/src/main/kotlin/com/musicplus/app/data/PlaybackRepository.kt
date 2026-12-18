@@ -137,7 +137,8 @@ class PlaybackRepository(
     fun currentSnapshot(): PlaybackState = playQueue.snapshot()
 
     // The sleep timer, and the "the song is about to end" decision that both it (its end-of-song mode) and repeat mode act on.
-    val sleepTimer = SleepTimer(scope, onSleep = { pauseForSleepTimer() })
+    // The timer's only effect: pause, and only if actually playing, so a timer firing after a manual pause stays paused.
+    val sleepTimer = SleepTimer(scope, onSleep = { playQueue.pauseIfPlaying() })
     private val trackEnd = TrackEnd()
     private val trackEndWatcher = scope.launch {
         state.collect { s ->
@@ -202,11 +203,6 @@ class PlaybackRepository(
         val ids = playHistoryDao.mostPlayed(serverId, MOST_PLAYED_CANDIDATES)
         if (ids.isEmpty()) return emptyList()
         return libraryRepository.getTracksByIds(ids).map { Candidate(it, SuggestionTier.LOCAL) }
-    }
-
-    /** The sleep timer's only effect: pause, and only if actually playing, so a timer firing after a manual pause stays paused. */
-    private fun pauseForSleepTimer() {
-        playQueue.pauseIfPlaying()
     }
 
     // Reports listening (scrobbles, a Jellyfin server's play history). What counts as a listen is ListenTracker's business and where it
@@ -281,7 +277,6 @@ class PlaybackRepository(
     fun skipToNext() = playQueue.skipToNext()
     fun skipToPrevious() = playQueue.skipToPrevious()
     fun seekTo(ms: Long) = playQueue.seekTo(ms)
-    suspend fun jumpTo(index: Int) = playQueue.jumpTo(index)
     fun jumpToAsync(index: Int) = playQueue.jumpToAsync(index)
     fun setShuffle(enabled: Boolean) = playQueue.setShuffle(enabled)
     fun setRepeatMode(mode: RepeatMode) = playQueue.setRepeatMode(mode)

@@ -50,7 +50,7 @@ class ListFilter(private val scope: CoroutineScope) {
 
     /** [source] narrowed by the current query: all of it while the query is blank, else the rows [matches] accepts. */
     fun <T> narrow(source: Flow<List<T>>, matches: (T, String) -> Boolean): StateFlow<List<T>> =
-        filteredBy(source, _query, matches).screenState(scope, emptyList())
+        combine(source, _query) { list, q -> if (q.isBlank()) list else list.filter { matches(it, q) } }.screenState(scope, emptyList())
 
     /**
      * A list already cut by whether each row can be played right now ([source], one of [AvailabilityState]'s), narrowed by the current query

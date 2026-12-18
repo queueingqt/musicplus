@@ -974,12 +974,6 @@ class PlayQueue(
         playAsync(current, index)
     }
 
-    suspend fun jumpTo(index: Int) {
-        val current = session.value.queue
-        if (index !in current.indices) return
-        play(current, index)
-    }
-
     // ---- saving, restoring, resetting ----
 
     /**

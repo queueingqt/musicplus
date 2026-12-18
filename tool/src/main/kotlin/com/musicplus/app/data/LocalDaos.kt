@@ -29,9 +29,6 @@ interface ArtistDao {
     @Query("UPDATE artists SET starred = :starred WHERE id = :id")
     suspend fun setStarred(id: String, starred: Boolean)
 
-    @Query("SELECT id FROM artists WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
-    suspend fun getIdsFor(serverId: String): List<String>
-
     /** One server's snapshot for [mirrorFromServer]'s diff — never observed, only read once per refresh pass. It must be per-server: a mirror pass removes whatever it doesn't see, and must never see another server's rows as missing. */
     @Query("SELECT * FROM artists WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
     suspend fun getAllFor(serverId: String): List<ArtistEntity>
@@ -92,9 +89,6 @@ interface AlbumDao {
 
     @Query("UPDATE albums SET starred = :starred WHERE id = :id")
     suspend fun setStarred(id: String, starred: Boolean)
-
-    @Query("SELECT id FROM albums WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
-    suspend fun getIdsFor(serverId: String): List<String>
 
     /** See [ArtistDao.getAllFor]. */
     @Query("SELECT * FROM albums WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
@@ -194,9 +188,6 @@ interface TrackDao {
     @Query("UPDATE tracks SET starred = :starred WHERE id = :id")
     suspend fun setStarred(id: String, starred: Boolean)
 
-    @Query("SELECT id FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
-    suspend fun getIdsFor(serverId: String): List<String>
-
     /** See [ArtistDao.getAllFor]. */
     @Query("SELECT * FROM tracks WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
     suspend fun getAllFor(serverId: String): List<TrackEntity>
@@ -233,9 +224,6 @@ interface PlaylistDao {
 
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun delete(id: String)
-
-    @Query("SELECT id FROM playlists WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
-    suspend fun getIdsFor(serverId: String): List<String>
 
     /** See [ArtistDao.getAllFor]. */
     @Query("SELECT * FROM playlists WHERE ${ServerScope.SQL_SERVER_OF_ID} = :serverId")
