@@ -28,7 +28,7 @@ class TrackActions(
      * playback repository's own scope, so navigating away immediately after is safe.
      */
     fun play(tracks: List<Track>, index: Int = 0, albumArtId: String? = null) {
-        playbackRepository(activity, lightContext).playAsync(tracks, index, albumArtId)
+        playbackRepository(activity, lightContext).playQueue.playAsync(tracks, index, albumArtId)
         screen.navigateTo(::PlayerScreen)
     }
 

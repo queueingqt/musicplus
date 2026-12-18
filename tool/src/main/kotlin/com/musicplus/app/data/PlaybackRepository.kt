@@ -118,7 +118,8 @@ class PlaybackRepository(
     )
 
     // The queue and the player under one owner (#62).
-    private val playQueue: PlayQueue = PlayQueue(
+    /** The queue and transport: screens call it directly (skip, seek, jump, shuffle, repeat, edits); what is left on this class is what needs the rest of the wiring. */
+    val playQueue: PlayQueue = PlayQueue(
         player = LightQueuePlayer(audio.newPlayer(LightPlayerSpec(playback = LightAudioPlayback.Detached))),
         sources = sources,
         scope = scope,
@@ -250,37 +251,12 @@ class PlaybackRepository(
 
     // ---- what screens call ----
 
-    /** See [PlayQueue.play]. */
-    suspend fun play(tracks: List<Track>, requestedIndex: Int, albumArtId: String? = null) = playQueue.play(tracks, requestedIndex, albumArtId)
 
-    /** See [PlayQueue.playAsync]: what screens call, never their own scope. */
-    fun playAsync(tracks: List<Track>, startIndex: Int, albumArtId: String? = null) = playQueue.playAsync(tracks, startIndex, albumArtId)
 
-    suspend fun addToQueue(tracks: List<Track>) = playQueue.addToQueue(tracks)
-    fun addToQueueAsync(tracks: List<Track>, onDone: () -> Unit = {}) = playQueue.addToQueueAsync(tracks, onDone)
 
-    /** Anything that inspects the queue on behalf of the person has to wait for this, or right after launch it sees an empty queue. */
-    suspend fun awaitQueueRestored() = playQueue.awaitQueueRestored()
 
-    fun clearQueue() = playQueue.clear()
-    fun removeFromQueue(index: Int) = playQueue.removeAt(index)
 
-    /** See [PlayQueue.removePlaying]. */
-    fun removePlayingFromQueue() = playQueue.removePlaying()
-    fun removeServerFromQueue(serverId: String) = playQueue.removeServer(serverId)
-    fun moveQueueItem(index: Int, delta: Int) = playQueue.move(index, delta)
-    fun updateTrackFavorite(trackId: String, isFavorite: Boolean) = playQueue.updateFavorite(trackId, isFavorite)
 
-    fun togglePlayPause() = playQueue.togglePlayPause()
-    fun skipBack() = playQueue.skipBack()
-    fun skipForward() = playQueue.skipForward()
-    fun skipToNext() = playQueue.skipToNext()
-    fun skipToPrevious() = playQueue.skipToPrevious()
-    fun seekTo(ms: Long) = playQueue.seekTo(ms)
-    fun jumpToAsync(index: Int) = playQueue.jumpToAsync(index)
-    fun setShuffle(enabled: Boolean) = playQueue.setShuffle(enabled)
-    fun setRepeatMode(mode: RepeatMode) = playQueue.setRepeatMode(mode)
-    fun setEndlessPlay(enabled: Boolean) = playQueue.setEndlessPlay(enabled)
 
     /**
      * Pressing endless play, from Home or from Now Playing (turning it on):
@@ -360,10 +336,7 @@ class PlaybackRepository(
         }
     }
 
-    /** How urgently [songId] is wanted right now, for [FetchGate]: see [PlayQueue.priorityForSong]. */
-    fun priorityForSong(songId: String) = playQueue.priorityForSong(songId)
 
-    fun release() = playQueue.release()
 
     /**
      * Resets every in-memory playback field to empty, used by LocalDataRepository.clearAll() once it has wiped the persisted queue,

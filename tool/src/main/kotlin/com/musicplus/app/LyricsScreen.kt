@@ -62,7 +62,7 @@ class LyricsScreenViewModel(
     private val _lyrics = MutableStateFlow<LyricsState>(LyricsState.Loading)
     val lyrics: StateFlow<LyricsState> = _lyrics.asStateFlow()
 
-    fun seekTo(ms: Long) = playback.seekTo(ms)
+    fun seekTo(ms: Long) = playback.playQueue.seekTo(ms)
 
     private var lyricsJob: Job? = null
 

@@ -48,18 +48,18 @@ fun addToQueueActionItem(
             val toAdd = tracks()
             if (toAdd.isEmpty()) return@Perform ready
             // A queue still being restored from disk looks empty — see awaitQueueRestored.
-            playback.awaitQueueRestored()
+            playback.playQueue.awaitQueueRestored()
             val queuedIds = playback.currentSnapshot().queue.mapTo(HashSet()) { it.id }
             val alreadyQueued = toAdd.count { it.id in queuedIds }
             if (alreadyQueued == 0) {
-                playback.addToQueue(toAdd)
+                playback.playQueue.addToQueue(toAdd)
                 added
             } else {
                 confirm(
                     title = "Already in queue",
                     message = alreadyInQueueMessage(toAdd, alreadyQueued),
                     confirmContentDescription = "Add anyway",
-                    onConfirm = { playback.addToQueueAsync(toAdd) { confirmedAdd.tryEmit(added) } },
+                    onConfirm = { playback.playQueue.addToQueueAsync(toAdd) { confirmedAdd.tryEmit(added) } },
                 )
                 ready
             }

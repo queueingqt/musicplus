@@ -37,14 +37,14 @@ class QueueScreenViewModel(private val playback: PlaybackRepository) : LightView
 
     /** The playing song's own remove (it is what Clear queue leaves behind, with no other way out) is a different edit from removing an upcoming one. */
     fun removeFromQueue(index: Int) = viewModelScope.launch {
-        if (index == state.value.currentIndex) playback.removePlayingFromQueue() else playback.removeFromQueue(index)
+        if (index == state.value.currentIndex) playback.playQueue.removePlaying() else playback.playQueue.removeAt(index)
     }
-    fun moveQueueItemUp(index: Int) = viewModelScope.launch { playback.moveQueueItem(index, -1) }
-    fun moveQueueItemDown(index: Int) = viewModelScope.launch { playback.moveQueueItem(index, 1) }
-    fun clearQueue() = viewModelScope.launch { playback.clearQueue() }
+    fun moveQueueItemUp(index: Int) = viewModelScope.launch { playback.playQueue.move(index, -1) }
+    fun moveQueueItemDown(index: Int) = viewModelScope.launch { playback.playQueue.move(index, 1) }
+    fun clearQueue() = viewModelScope.launch { playback.playQueue.clear() }
 
     /** Tapping any row jumps straight to it (issue #28) — see [PlaybackRepository.jumpToAsync]'s doc. */
-    fun jumpTo(index: Int) = playback.jumpToAsync(index)
+    fun jumpTo(index: Int) = playback.playQueue.jumpToAsync(index)
 }
 
 /**

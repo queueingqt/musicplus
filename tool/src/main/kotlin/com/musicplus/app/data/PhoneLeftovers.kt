@@ -59,7 +59,7 @@ class PhoneLeftovers(
     private suspend fun dropFromQueue(serverId: String) {
         val playback = PlaybackRepositoryHolder.peek()
         if (playback != null) {
-            playback.removeServerFromQueue(serverId)
+            playback.playQueue.removeServer(serverId)
         } else {
             // No player in this process yet: trim what would be restored.
             queueDao.deleteAfter(serverId, playbackStateRepository.read().currentIndex)

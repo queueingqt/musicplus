@@ -38,7 +38,7 @@ class AppDownloadSources(
 class FetchGateDownloadGate(private val gate: FetchGate) : DownloadGate {
     override suspend fun run(songId: String, retried: Boolean, transcoding: Boolean, block: suspend (FetchGate.Lease?) -> Unit): Boolean {
         val rank: () -> FetchGate.Priority = {
-            PlaybackRepositoryHolder.peek()?.priorityForSong(songId)
+            PlaybackRepositoryHolder.peek()?.playQueue?.priorityForSong(songId)
                 ?: if (retried) FetchGate.Priority.RETRY else FetchGate.Priority.DOWNLOAD
         }
         return gate.run(FetchGate.Lane.BULK, songId, rank, transcoding) { lease -> block(lease) } != null

@@ -185,11 +185,11 @@ class PlayerScreenViewModel(
         viewModelScope.launch { downloadRepository.tap(track, status) }
     }
 
-    fun togglePlayPause() = playback.togglePlayPause()
-    fun skipBack() = playback.skipBack()
-    fun skipForward() = playback.skipForward()
-    fun skipToPrevious() = playback.skipToPrevious()
-    fun skipToNext() = playback.skipToNext()
+    fun togglePlayPause() = playback.playQueue.togglePlayPause()
+    fun skipBack() = playback.playQueue.skipBack()
+    fun skipForward() = playback.playQueue.skipForward()
+    fun skipToPrevious() = playback.playQueue.skipToPrevious()
+    fun skipToNext() = playback.playQueue.skipToNext()
 
     fun toggleFavoriteCurrentTrack() {
         val track = state.value.currentTrack ?: return
@@ -197,9 +197,9 @@ class PlayerScreenViewModel(
         viewModelScope.launch { syncQueueRepository.setTrackFavorite(track.id, !track.isFavorite) }
     }
 
-    fun toggleShuffle() = playback.setShuffle(!state.value.shuffle)
+    fun toggleShuffle() = playback.playQueue.setShuffle(!state.value.shuffle)
 
-    fun toggleEndlessPlay() = if (state.value.endlessPlay) playback.setEndlessPlay(false) else playback.startEndlessPlayAsync {}
+    fun toggleEndlessPlay() = if (state.value.endlessPlay) playback.playQueue.setEndlessPlay(false) else playback.startEndlessPlayAsync {}
 
     fun cycleRepeatMode() {
         val next = when (state.value.repeatMode) {
@@ -207,7 +207,7 @@ class PlayerScreenViewModel(
             RepeatMode.REPEAT_QUEUE -> RepeatMode.REPEAT_TRACK
             RepeatMode.REPEAT_TRACK -> RepeatMode.OFF
         }
-        playback.setRepeatMode(next)
+        playback.playQueue.setRepeatMode(next)
     }
 
 }

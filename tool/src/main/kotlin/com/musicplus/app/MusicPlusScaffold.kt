@@ -175,7 +175,7 @@ private fun MiniPlayerBar(onClick: () -> Unit, onSleepTimerClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(2.5f.gridUnitsAsDp())
-                .lightClickable { playback.skipToNext() },
+                .lightClickable { playback.playQueue.skipToNext() },
             contentAlignment = Alignment.Center,
         ) {
             // Same reasoning as LIST above — FAST_FORWARD's own artwork reads
@@ -185,7 +185,7 @@ private fun MiniPlayerBar(onClick: () -> Unit, onSleepTimerClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(2.5f.gridUnitsAsDp())
-                .lightClickable { playback.togglePlayPause() },
+                .lightClickable { playback.playQueue.togglePlayPause() },
             contentAlignment = Alignment.Center,
         ) {
             // Turning while it is loading: a still icon doesn't say "working" (reported live).

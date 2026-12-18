@@ -228,7 +228,7 @@ object AppGraph {
         )
         val syncQueueRepository = SyncQueueRepository(
             writes = localFirstWrites,
-            favorites = Favorites(localFirstWrites) { id, favorite -> PlaybackRepositoryHolder.peek()?.updateTrackFavorite(id, favorite) },
+            favorites = Favorites(localFirstWrites) { id, favorite -> PlaybackRepositoryHolder.peek()?.playQueue?.updateFavorite(id, favorite) },
             local = localCopy,
             localFavorites = libraryRepository::localFavorites,
             copyToPhone = playlistRepository::copyToPhone,
