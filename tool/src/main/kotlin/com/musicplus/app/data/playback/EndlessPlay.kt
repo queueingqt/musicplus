@@ -123,12 +123,20 @@ data class PlayStat(val count: Int, val lastPlayedMs: Long)
  *    ([REPEAT_PENALTY]) and halves every [REPEAT_HALF_LIFE_HOURS]. A song heard minutes ago is held back whatever its count; a
  *    well-loved song comes back within a day or so; one heard once, long ago, is neither helped nor hindered. The penalty is soft
  *    on purpose: a small library or a phone with little downloaded still gets music, repeats just come last;
+ *  - no more than one favorite in every [FAVORITE_EVERY] songs, counting the end of the queue;
  *  - a random jitter smaller than any bonus, so it breaks ties between like songs without outvoting them;
  *  - no more than [MAX_SAME_ARTIST_IN_A_ROW] songs by one artist in a row, counting the end of the queue the new songs follow.
  */
 object Suggestions {
     const val MAX_SAME_ARTIST_IN_A_ROW = 2
-    private const val FAVORITE_BONUS = 0.5
+    private const val FAVORITE_BONUS = 0.2
+
+    /**
+     * Liked songs are a share of an endless session, not the whole of it: an hour of mostly liked songs is a playlist, not a way through the
+     * library. At most one song in [FAVORITE_EVERY] is a favorite, whatever its score (a favorite is also usually a much-heard song, so the
+     * bonuses add up fast). Only when nothing else can be chosen is the spacing given up, so a library of nothing but favorites still plays.
+     */
+    const val FAVORITE_EVERY = 3
     private const val TASTE_BONUS = 0.4
     private const val JITTER = 0.3
 
@@ -196,19 +204,25 @@ object Suggestions {
         val chosen = ArrayList<Track>(count)
         val run = ArrayDeque<Track>(queue.takeLast(MAX_SAME_ARTIST_IN_A_ROW))
         var before: SongVibe? = vibe?.start
+        val recentFavorites = ArrayDeque<Boolean>(queue.takeLast(FAVORITE_EVERY - 1).map { it.isFavorite })
         while (chosen.size < count) {
+            val favoriteDue = recentFavorites.any { it }
+            val fits = { c: Pair<Candidate, Double> -> !wouldRepeat(run, c.first.track) && !(favoriteDue && c.first.track.isFavorite) }
+            val allowed = scored.filter(fits).ifEmpty { scored.filter { !wouldRepeat(run, it.first.track) } }
             val next = if (vibe == null) {
-                scored.firstOrNull { !wouldRepeat(run, it.first.track) }
+                allowed.firstOrNull()
             } else {
                 // Each pick is matched against the one before it, and the drifting target moves a little for every song: a batch of five
                 // is a path, not five independent draws.
                 val target = vibe.nextTarget()
-                scored.filter { !wouldRepeat(run, it.first.track) }.maxByOrNull { (c, score) -> score - VIBE_WEIGHT * vibe.cost(before, c.vibe, target) }
+                allowed.maxByOrNull { (c, score) -> score - VIBE_WEIGHT * vibe.cost(before, c.vibe, target) }
             } ?: break
             scored.remove(next)
             before = next.first.vibe ?: before
             chosen += next.first.track
             run.addLast(next.first.track)
+            recentFavorites.addLast(next.first.track.isFavorite)
+            if (recentFavorites.size > FAVORITE_EVERY - 1) recentFavorites.removeFirst()
             if (run.size > MAX_SAME_ARTIST_IN_A_ROW) run.removeFirst()
         }
         return chosen

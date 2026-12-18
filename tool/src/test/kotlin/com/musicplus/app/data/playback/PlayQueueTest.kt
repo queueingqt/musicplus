@@ -624,6 +624,26 @@ class PlayQueueTest {
     }
 
     @Test
+    fun previousOnTheFirstSongGoesBackToItsStartAtAnyPoint() = run {
+        queue.play(tracks(3), 0)
+        settled(3)
+        player.playFor(1_000)
+        queue.skipToPrevious()
+        assertTrue("seekTo(0)" in player.calls, "the first song has no song before it: previous restarts it")
+        assertEquals(0, player.count("skipToPrevious"))
+    }
+
+    @Test
+    fun previousWellIntoASongInTheMiddleRestartsItEvenWithTheWholeQueueLoaded() = run {
+        queue.play(tracks(3), 1)
+        settled(3)
+        player.playFor(5_000)
+        queue.skipToPrevious()
+        assertTrue("seekTo(0)" in player.calls)
+        assertEquals(0, player.count("skipToPrevious"))
+    }
+
+    @Test
     fun nextAndPreviousInTheMiddleAreThePlayersOwn() = run {
         queue.play(tracks(3), 1)
         settled(3)

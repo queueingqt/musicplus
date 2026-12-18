@@ -952,12 +952,14 @@ class PlayQueue(
     fun skipToPrevious() {
         val s = session.value
         val index = queueIndex()
+        // Previous is first "back to the start of this song" once it is well in, on any song and whatever holds the queue (the player's own
+        // skip left it playing on for the first song, which has nothing before it); only then does it go to the song before.
+        val wellIn = player.positionMs.value > PREVIOUS_RESTARTS_AFTER_MS && currentSongCanSeek()
         when {
+            wellIn -> player.seekTo(0)
             s.repeatMode == RepeatMode.REPEAT_QUEUE && index == 0 -> (Advance.before(s.queue, index, s.repeatMode, isPlayable) as? Step.WrapTo)?.let { playAsync(s.queue, it.index) }
-            s.hold != Hold.WHOLE -> {
-                val wellIn = player.positionMs.value > PREVIOUS_RESTARTS_AFTER_MS && currentSongCanSeek()
-                if (wellIn || index == 0) player.seekTo(0) else playAsync(s.queue, index - 1)
-            }
+            index == 0 -> player.seekTo(0)
+            s.hold != Hold.WHOLE -> playAsync(s.queue, index - 1)
             else -> player.skipToPrevious()
         }
     }
