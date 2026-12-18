@@ -63,7 +63,12 @@ class CurationCoordinator(
             combine(state.map { it.currentTrack }.distinctUntilChanged { a, b -> a?.id == b?.id }, normalizeVolume) { t, on -> t to on }
                 .collect { (track, on) -> applyVolume(track, on) }
         }
-        scope.launch { state.map { s -> s.queue.drop(s.currentIndex.coerceAtLeast(0)).take(PREFETCH).map { it.id to it.localFilePath } }.distinctUntilChanged().collect { measureAhead(it) } }
+        // The state arrives with every position tick; the songs to measure only change with the queue or the song, so those ticks are dropped before any list is built.
+        scope.launch {
+            state.distinctUntilChanged { a, b -> a.queue === b.queue && a.currentIndex == b.currentIndex }
+                .map { s -> s.queue.drop(s.currentIndex.coerceAtLeast(0)).take(PREFETCH).map { it.id to it.localFilePath } }
+                .distinctUntilChanged().collect { measureAhead(it) }
+        }
         scope.launch { state.collect { s -> tracker.observe(s)?.let { onOutcome(it, s) } } }
     }
 

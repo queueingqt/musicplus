@@ -82,11 +82,24 @@ class EndlessPlayer(
 
     fun start(state: Flow<PlaybackState>): Job = scope.launch { state.collect { onState(it) } }
 
+    private var lastQueue: List<Track>? = null
+    private var lastIndex = -1
+    private var lastPlaying = false
+    private var lastEndless = false
+    private var lastLookMs = Long.MIN_VALUE
+
     private fun onState(s: PlaybackState) {
         if (s.endlessPlay != wasOn) {
             wasOn = s.endlessPlay
             gate.reset() // switched on (or off): a miss from before is no reason to wait
         }
+        // The state arrives with every position tick (four a second), and "how many playable songs are ahead" looks at the disk for each of
+        // them. It can only change when the queue, the song or play/pause changes, or when what can be played does (a server drops, a
+        // download finishes): so it is read again on those, and otherwise every RECHECK_MS.
+        val now = clockMs()
+        val changed = s.queue !== lastQueue || s.currentIndex != lastIndex || s.isPlaying != lastPlaying || s.endlessPlay != lastEndless
+        if (!changed && now - lastLookMs < RECHECK_MS) return
+        lastQueue = s.queue; lastIndex = s.currentIndex; lastPlaying = s.isPlaying; lastEndless = s.endlessPlay; lastLookMs = now
         val wanted = EndlessPlay.wanted(s, playable)
         if (wanted == 0 || !gate.tryStart(clockMs())) return
         scope.launch { request(s, wanted) }
@@ -173,8 +186,11 @@ class EndlessPlayer(
         while (recent.size > REMEMBERED) recent.removeFirst()
     }
 
-    private companion object {
-        const val TAG = "EndlessPlayer"
-        const val REMEMBERED = 30
+    companion object {
+        private const val TAG = "EndlessPlayer"
+        private const val REMEMBERED = 30
+
+        /** How often the songs ahead are looked at again when nothing about the queue has changed: what can be played can, without it. */
+        const val RECHECK_MS = 2_000L
     }
 }

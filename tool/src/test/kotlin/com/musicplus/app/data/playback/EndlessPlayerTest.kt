@@ -34,10 +34,12 @@ class EndlessPlayerTest {
         var wall = 1_000_000_000L
         val started = mutableListOf<Int>()
         var replayable: List<Candidate> = emptyList()
+        var playableChecks = 0
+        var playableNow: (Track) -> Boolean = { true }
         val player = EndlessPlayer(
             scope = scope,
             source = { asked++; candidates(it) },
-            playable = { true },
+            playable = { playableChecks++; playableNow(it) },
             snapshot = { state.value },
             addToQueue = { tracks ->
                 added += tracks
@@ -64,6 +66,29 @@ class EndlessPlayerTest {
     }
 
     private fun cands(vararg ids: String) = ids.map { Candidate(track("s:$it", artist = it), SuggestionTier.LOCAL) }
+
+    /** The position changes four times a second; none of that is a reason to look at the disk for every song ahead. */
+    @Test
+    fun positionTicksDoNotRecheckTheSongsAhead() = rig(queueSize = 10, index = 0) {
+        settle()
+        val before = playableChecks
+        repeat(40) { i -> state.value = state.value.copy(positionMs = 250L * (i + 1)); now += 10 }
+        settle()
+        assertEquals(before, playableChecks, "40 position ticks within a second looked at nothing")
+    }
+
+    /** What can be played changes without the queue changing (a server drops, a download finishes), so it is looked at again now and then. */
+    @Test
+    fun aSongAheadBecomingUnplayableIsNoticedWithoutAQueueChange() = rig(queueSize = 8, index = 0) {
+        candidates = { cands("a", "b", "c", "d", "e") }
+        settle()
+        assertEquals(0, asked, "seven ahead, all playable")
+        playableNow = { false }
+        now += EndlessPlayer.RECHECK_MS + 1
+        state.value = state.value.copy(positionMs = 5_000L)
+        settle()
+        assertEquals(1, asked, "nothing ahead can be played any more: top up")
+    }
 
     @Test
     fun addsAFullBatchWhenTheQueueRunsLow() = rig(queueSize = 4, index = 3) {
