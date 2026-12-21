@@ -199,12 +199,9 @@ class PlayerScreenViewModel(
 
     fun toggleShuffle() = playback.playQueue.setShuffle(!state.value.shuffle)
 
-    /** Tap on the infinity: endless play on (as Home's button does) and its style menu. With it already on, just the menu; hold turns it off. */
-    fun openEndlessMenu(open: () -> Unit) {
-        if (state.value.endlessPlay) open() else playback.startEndlessPlayAsync(open)
-    }
-
-    fun toggleEndlessPlay() = if (state.value.endlessPlay) playback.playQueue.setEndlessPlay(false) else playback.startEndlessPlayAsync {}
+    /** One tap on the infinity: off turns it on and shows the style menu (as Home's button does); on turns it off. */
+    fun toggleEndlessPlay(afterTurnedOn: () -> Unit) =
+        if (state.value.endlessPlay) playback.playQueue.setEndlessPlay(false) else playback.startEndlessPlayAsync(afterTurnedOn)
 
     fun cycleRepeatMode() {
         val next = when (state.value.repeatMode) {
@@ -464,8 +461,7 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                         drawableResource = R.drawable.ic_infinity_white,
                         active = state.endlessPlay,
                         contentDescription = if (state.endlessPlay) "Endless play on" else "Endless play off",
-                        onClick = { viewModel.openEndlessMenu { navigateTo(::EndlessStartScreen) } },
-                        onLongClick = { viewModel.toggleEndlessPlay() },
+                        onClick = { viewModel.toggleEndlessPlay { navigateTo(::EndlessStartScreen) } },
                     ) }
                     IconSlot { LightIcon(
                         icon = if (track?.isFavorite == true) LightIcons.STAR else LightIcons.STAR_OUTLINE,
@@ -599,8 +595,7 @@ private fun ToggleableIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: String? = null,
-    onLongClick: (() -> Unit)? = null,
-) = ToggleableIcon(icon.drawableResource, active, contentDescription, onClick, modifier, badge, onLongClick)
+) = ToggleableIcon(icon.drawableResource, active, contentDescription, onClick, modifier, badge)
 
 /**
  * The same toggle from a drawable resource id: [LightIconConfiguration] is sealed inside the SDK, so an icon of our own (endless
@@ -614,7 +609,6 @@ private fun ToggleableIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: String? = null,
-    onLongClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -624,7 +618,7 @@ private fun ToggleableIcon(
                 if (active) LightThemeTokens.colors.content else Color.Transparent,
                 CircleShape,
             )
-            .let { if (onLongClick != null) it.lightCombinedClickable(onClick = onClick, onLongClick = onLongClick) else it.lightClickable(onClick = onClick) }
+            .lightClickable(onClick = onClick)
             .padding(0.35f.gridUnitsAsDp()),
         contentAlignment = Alignment.Center,
     ) {
