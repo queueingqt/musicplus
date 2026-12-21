@@ -43,8 +43,9 @@ class TrackActions(
     }
 
     /**
-     * Long-press on the song that is playing (Now Playing's cover and title): the rows every track has, then a way to its artist and
-     * its album, for the ones the server told us about.
+     * Long-press on the song that is playing (Now Playing's cover and title): add to a playlist (what the press used to open), then a way
+     * to its artist and its album, for the ones the server told us about. Nothing else: favorite, queue and download have their own
+     * buttons on that screen.
      */
     fun openNowPlayingMenu(track: Track) {
         val goTo = buildList {
@@ -55,7 +56,12 @@ class TrackActions(
                 add(ActionMenuItem(icon = LightIcons.ARROW_RIGHT, label = "Go to album", onSelect = ActionMenuSelection.Navigate { screen.navigateTo({ a -> AlbumDetailScreen(a, id) }) }))
             }
         }
-        openMenu(track, goTo)
+        val toPlaylist = ActionMenuItem(
+            icon = LightIcons.LIST,
+            label = "Add to playlist",
+            onSelect = ActionMenuSelection.Navigate { screen.navigateTo({ a -> PlaylistPickerScreen(a, track.id) }) },
+        )
+        screen.navigateTo({ a -> ActionsMenuScreen(activity = a, subtitle = track.title, items = listOf(toPlaylist) + goTo) })
     }
 
     /** The rows every track has: favorite, add to queue, add to a playlist, download (live while the menu is open). */
