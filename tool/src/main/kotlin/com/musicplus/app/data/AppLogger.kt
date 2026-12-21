@@ -36,6 +36,9 @@ object AppLogger {
     /** True only in a test or dev build: see the class doc. A constant, so a release build has none of the code below. */
     private val available = BuildConfig.DEBUG
 
+    /** For work done only to build a log line (reading a folder, say): a release build skips it. */
+    val isOn: Boolean get() = available
+
     @Volatile private var logFile: File? = null
     @Volatile private var installed = false
 

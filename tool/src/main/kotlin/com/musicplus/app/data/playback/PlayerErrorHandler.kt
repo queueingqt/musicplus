@@ -70,7 +70,7 @@ class PlayerErrorHandler(
             TAG,
             "player error $kind: $diagnostic (item $itemIndex); track=${track?.id} \"${track?.title}\" queueIndex=${s.currentIndex} of ${s.queue.size} position=${s.positionMs}ms durationMs=${s.durationMs} playing=${s.isPlaying} loading=${s.isLoading}$itemNote",
         )
-        (item ?: track)?.let { t ->
+        (item ?: track)?.takeIf { AppLogger.isOn }?.let { t ->
             scope.launch(Dispatchers.IO) { AppLogger.e(TAG, "files for ${t.id} at the error: ${describeSong(t)}") }
         }
         val fault = PlayerFault(isSourceError = kind == LightAudioErrorKind.Source, diagnostic = diagnostic)
