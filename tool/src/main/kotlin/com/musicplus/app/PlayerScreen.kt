@@ -199,6 +199,11 @@ class PlayerScreenViewModel(
 
     fun toggleShuffle() = playback.playQueue.setShuffle(!state.value.shuffle)
 
+    /** Tap on the infinity: endless play on (as Home's button does) and its style menu. With it already on, just the menu; hold turns it off. */
+    fun openEndlessMenu(open: () -> Unit) {
+        if (state.value.endlessPlay) open() else playback.startEndlessPlayAsync(open)
+    }
+
     fun toggleEndlessPlay() = if (state.value.endlessPlay) playback.playQueue.setEndlessPlay(false) else playback.startEndlessPlayAsync {}
 
     fun cycleRepeatMode() {
@@ -245,8 +250,8 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
         val showArtwork by LocalAppState.current.settings.showAlbumArtwork.value.collectAsState()
         val track = state.currentTrack
         val trackActions = rememberTrackActions(sealedActivity, lightContext)
-        // Holding the cover or the title opens the playlist picker for the song; tapping the cover still opens it full screen.
-        val openSongMenu: () -> Unit = { track?.let { trackActions.openPlaylistPicker(it) } }
+        // Holding the cover or the title opens the song's menu (with "Go to artist" and "Go to album"); tapping the cover still opens it full screen.
+        val openSongMenu: () -> Unit = { track?.let { trackActions.openNowPlayingMenu(it) } }
         val upcoming = state.upcomingTracks
 
         // Self-dismiss rather than show an empty "Nothing playing" screen —
@@ -459,7 +464,8 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
                         drawableResource = R.drawable.ic_infinity_white,
                         active = state.endlessPlay,
                         contentDescription = if (state.endlessPlay) "Endless play on" else "Endless play off",
-                        onClick = { viewModel.toggleEndlessPlay() },
+                        onClick = { viewModel.openEndlessMenu { navigateTo(::EndlessStartScreen) } },
+                        onLongClick = { viewModel.toggleEndlessPlay() },
                     ) }
                     IconSlot { LightIcon(
                         icon = if (track?.isFavorite == true) LightIcons.STAR else LightIcons.STAR_OUTLINE,
@@ -593,7 +599,8 @@ private fun ToggleableIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: String? = null,
-) = ToggleableIcon(icon.drawableResource, active, contentDescription, onClick, modifier, badge)
+    onLongClick: (() -> Unit)? = null,
+) = ToggleableIcon(icon.drawableResource, active, contentDescription, onClick, modifier, badge, onLongClick)
 
 /**
  * The same toggle from a drawable resource id: [LightIconConfiguration] is sealed inside the SDK, so an icon of our own (endless
@@ -607,6 +614,7 @@ private fun ToggleableIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badge: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -616,7 +624,7 @@ private fun ToggleableIcon(
                 if (active) LightThemeTokens.colors.content else Color.Transparent,
                 CircleShape,
             )
-            .lightClickable(onClick = onClick)
+            .let { if (onLongClick != null) it.lightCombinedClickable(onClick = onClick, onLongClick = onLongClick) else it.lightClickable(onClick = onClick) }
             .padding(0.35f.gridUnitsAsDp()),
         contentAlignment = Alignment.Center,
     ) {

@@ -42,6 +42,22 @@ class TrackActions(
         screen.navigateTo({ a -> PlaylistPickerScreen(a, track.id) })
     }
 
+    /**
+     * Long-press on the song that is playing (Now Playing's cover and title): the rows every track has, then a way to its artist and
+     * its album, for the ones the server told us about.
+     */
+    fun openNowPlayingMenu(track: Track) {
+        val goTo = buildList {
+            track.artistId?.let { id ->
+                add(ActionMenuItem(icon = LightIcons.ARROW_RIGHT, label = "Go to artist", onSelect = ActionMenuSelection.Navigate { screen.navigateTo({ a -> ArtistDetailScreen(a, id) }) }))
+            }
+            track.albumId?.let { id ->
+                add(ActionMenuItem(icon = LightIcons.ARROW_RIGHT, label = "Go to album", onSelect = ActionMenuSelection.Navigate { screen.navigateTo({ a -> AlbumDetailScreen(a, id) }) }))
+            }
+        }
+        openMenu(track, goTo)
+    }
+
     /** The rows every track has: favorite, add to queue, add to a playlist, download (live while the menu is open). */
     fun menuItems(track: Track): List<ActionMenuItem> = listOf(
         favoriteActionItem(track.isFavorite) { favorite -> graph.syncQueueRepository.setTrackFavorite(track.id, favorite) },

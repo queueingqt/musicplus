@@ -85,4 +85,9 @@ class SettingsTest {
     fun scrobblingDefaultsToOn() {
         assertEquals(true, Settings.scrobbling.default)
     }
+
+    @Test
+    fun downloadedOnlyIsOffUntilThePersonTurnsItOn() {
+        assertEquals(false, Settings.downloadedOnly.default)
+    }
 }
