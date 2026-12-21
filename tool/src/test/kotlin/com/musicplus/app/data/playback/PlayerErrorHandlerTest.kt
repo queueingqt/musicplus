@@ -30,7 +30,7 @@ class PlayerErrorHandlerTest {
         ).also { it.restoreFinished() }
         var nothingPlayable = 0
         val handler = PlayerErrorHandler(
-            scope, queue, isPlayable = { playable(it) }, onServerUnreachable = { unreachable += it }, notify = { notes += it }, onNothingPlayable = { nothingPlayable++ }, retryDelayMs = 40,
+            scope, queue, isPlayable = { playable(it) }, onServerUnreachable = { unreachable += it }, notify = { notes += it }, onNothingPlayable = { nothingPlayable++ }, retryDelayMs = 40, reconnectSettleMs = 20,
         ).also { it.start() }
 
         suspend fun until(condition: () -> Boolean) = withTimeout(15_000) { while (!condition()) delay(2) }
@@ -64,6 +64,41 @@ class PlayerErrorHandlerTest {
         failSource()
         until { player.count("setMediaQueue") > before }
         assertEquals(1, queue.snapshot().currentIndex)
+    }
+
+    @Test
+    fun aSongThatStoppedMidwayCarriesOnFromThereWhenTheConnectionIsBack() = run {
+        queue.play(songs, 1)
+        settled(4)
+        player.seekTo(30_000)
+        delay(30)
+        failSource("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        delay(200)
+        val before = player.count("setMediaQueue")
+        assertTrue(queue.playerError.value != null, "it is stopped on the error")
+        handler.onReconnected()
+        until { player.count("setMediaQueue") > before }
+        until { queue.snapshot().isPlaying }
+        until { player.calls.any { it == "seekTo(30000)" } }
+        assertEquals(1, queue.snapshot().currentIndex)
+    }
+
+    @Test
+    fun aSongThePersonMovedOffIsNotResumedWhenTheConnectionIsBack() = run {
+        queue.play(songs, 1)
+        settled(4)
+        player.seekTo(30_000)
+        delay(30)
+        failSource("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        delay(100)
+        queue.jumpToAsync(3)
+        until { queue.snapshot().currentIndex == 3 }
+        delay(300) // the jump's own hand-over settles
+        val before = player.count("setMediaQueue")
+        handler.onReconnected()
+        delay(300)
+        assertEquals(3, queue.snapshot().currentIndex)
+        assertEquals(before, player.count("setMediaQueue"), "the song that is playing is left alone")
     }
 
     @Test

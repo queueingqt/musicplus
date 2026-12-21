@@ -22,12 +22,19 @@ class TrackSourcesTest {
     private val cache = StreamCache(File(root, "streamcache"), FetchGate({ true }), listingTtlMs = 0)
 
     /** The server, as far as a song's source is concerned: it hands out URLs and writes files, and remembers being asked. */
-    private class FakeStreams(private val scheme: String = "https", private val fetchTakesMs: Long = 0) : SongStreams {
+    private class FakeStreams(
+        private val scheme: String = "https",
+        private val fetchTakesMs: Long = 0,
+        /** Overrides [fetchTakesMs] for a bitrate, to make the full copy slow and the small one quick. */
+        private val fetchTakesMsAt: Map<Int?, Long> = emptyMap(),
+    ) : SongStreams {
         val fetched = CopyOnWriteArrayList<String>()
+        val fetchedAt = CopyOnWriteArrayList<Int?>()
         override fun streamUrl(songId: String, maxBitRateKbps: Int?) = "$scheme://server/stream?id=$songId&kbps=$maxBitRateKbps"
         override suspend fun streamToFile(songId: String, destination: File, maxBitRateKbps: Int?, lease: FetchGate.Lease?) {
             fetched += songId
-            kotlinx.coroutines.delay(fetchTakesMs)
+            fetchedAt += maxBitRateKbps
+            kotlinx.coroutines.delay(fetchTakesMsAt[maxBitRateKbps] ?: fetchTakesMs)
             destination.writeBytes(ByteArray(8))
         }
     }
@@ -48,6 +55,7 @@ class TrackSourcesTest {
         onWifi = { wifi },
         canStream = { playerCanFetch },
         fileFirstWaitMs = 100,
+        lowStartWaitMs = 0, // off here; the tests of it build their own
     )
 
     @AfterTest
@@ -250,5 +258,65 @@ class TrackSourcesTest {
         }
         assertFailsWith<IOException> { sources.resolveQueue(queue, current = 0) }
         assertFalse(cache.has("srv:t2", 192), "a failed fetch leaves nothing in the cache")
+    }
+
+    @Test
+    fun aSongThatCannotBeFetchedIsReportedByItselfAndTheOthersStillArrive() = runBlocking<Unit> {
+        api = object : SongStreams {
+            override fun streamUrl(songId: String, maxBitRateKbps: Int?) = "https://server/$songId"
+            override suspend fun streamToFile(songId: String, destination: File, maxBitRateKbps: Int?, lease: FetchGate.Lease?) {
+                if (songId == "srv:t2") throw IOException("connection reset")
+                destination.writeBytes(ByteArray(8))
+            }
+        }
+        val arrived = mutableListOf<Int>()
+        val failed = mutableListOf<Int>()
+        sources.resolveQueueEach(queue, current = 0, onFailed = { i, _ -> failed += i }) { i, _ -> arrived += i }
+        assertEquals(listOf(queue.indexOfFirst { it.title == "t2" }), failed)
+        assertEquals(queue.indices.filter { it !in failed }, arrived, "every other song was handed over, in order")
+    }
+
+    private fun withLowStart(waitMs: Long = 300) = TrackSources(
+        cache = cache, apiFor = { api }, serverUsable = { serverUsable }, priorityOf = { null }, streamKbps = { kbps }, onWifi = { wifi },
+        canStream = { playerCanFetch }, fileFirstWaitMs = 50, lowStartWaitMs = waitMs, lowStartKbps = 64,
+    )
+
+    @Test
+    fun aStartWhoseFileIsSlowPlaysFromASmallCopyInsteadOfStreaming() = runBlocking<Unit> {
+        api = FakeStreams(fetchTakesMsAt = mapOf(192 to 5_000L, 64 to 0L))
+        val source = withLowStart().resolveStart(track("t1"))
+        assertTrue(source is SongSource.OnPhone && source.lowQuality, "a file, not a stream: $source")
+        assertTrue(source.seekable)
+        assertEquals(64, (api as FakeStreams).fetchedAt.last(), "the small copy was the one that finished")
+    }
+
+    @Test
+    fun aStartThatCannotGetEvenTheSmallCopyInTimeStillStreams() = runBlocking<Unit> {
+        api = FakeStreams(fetchTakesMs = 5_000L)
+        val source = withLowStart(waitMs = 80).resolveStart(track("t1"))
+        assertTrue(source is SongSource.Streamed, "$source")
+    }
+
+    @Test
+    fun aSongAlreadyAskedForAtOrBelowTheSmallBitrateGetsNoSmallCopy() = runBlocking<Unit> {
+        api = FakeStreams(fetchTakesMs = 5_000L)
+        kbps = 64
+        val source = withLowStart().resolveStart(track("t1"))
+        assertTrue(source is SongSource.Streamed, "nothing smaller to fall back to: $source")
+    }
+
+    @Test
+    fun aCachedOrDownloadedSongNeverGetsASmallCopy() = runBlocking<Unit> {
+        cachedAlready("t1")
+        val source = withLowStart().resolveStart(track("t1"))
+        assertTrue(source is SongSource.OnPhone && !source.lowQuality)
+        assertEquals(emptyList(), fetched)
+    }
+
+    @Test
+    fun theRealCopyCanBeFetchedAfterwardsForTheNextPlay() = runBlocking<Unit> {
+        val s = withLowStart()
+        s.fetchFullQuality(track("t1"))
+        assertTrue(cache.has("srv:t1", 192), "the full-quality file is in the cache")
     }
 }

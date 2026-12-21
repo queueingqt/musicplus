@@ -11,6 +11,7 @@ import com.thelightphone.sdk.audio.LightAudioError
 import com.thelightphone.sdk.audio.LightAudioItem
 import com.thelightphone.sdk.audio.LightAudioSource
 import com.thelightphone.sdk.audio.LightMediaMetadata
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,15 +35,24 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Why loading failed, for the line Now Playing shows. toString(), not the exception's class: the Light SDK's build check forbids reflection. */
 internal fun loadFailureReason(e: Throwable): String = when {
-    e.toString().contains("Timeout", ignoreCase = true) -> "the server took too long"
-    e is java.io.IOException -> e.message ?: "network error"
+    e.toString().contains("Timeout", ignoreCase = true) -> "server too slow"
+    // The name did not resolve: the server's address did not resolve: no connection, or the server is offline.
+    e is java.net.UnknownHostException || e is java.nio.channels.UnresolvedAddressException -> "server not found"
+    e is java.net.ConnectException -> "can't connect"
+    // A download cut off midway (the connection dropped) is an IOException with no message at all.
+    e is java.io.IOException -> e.message?.takeIf { it.isNotBlank() } ?: "connection dropped"
     else -> e.message ?: e.toString()
 }
 
 /** What Now Playing says for a player error: plain words for the failures a person can do something about, the player's own text otherwise. */
-internal fun playerErrorText(kind: String, diagnostic: String): String = when {
-    "FILE_NOT_FOUND" in diagnostic -> "this song's file is missing"
-    kind == "Source" && ("IO_" in diagnostic) -> "couldn't reach the song (is the server or VPN connected?)"
+internal fun playerErrorText(kind: String, diagnostic: String, fromServer: Boolean = true): String = when {
+    "FILE_NOT_FOUND" in diagnostic -> "song file is missing"
+    // The server and the VPN are only to blame for a song that is being read from the server. One read from a file on the phone that
+    // fails is the file (or the swap onto it), and saying "VPN" for it sent the person off to check a connection that was fine.
+    kind == "Source" && ("IO_" in diagnostic) && !fromServer -> "can't read song file"
+    kind == "Source" && ("NETWORK_CONNECTION" in diagnostic || "TIMEOUT" in diagnostic) ->
+        "connection lost, will resume"
+    kind == "Source" && ("IO_" in diagnostic) -> "can't reach server"
     else -> "$kind: $diagnostic"
 }
 
@@ -97,6 +107,12 @@ internal data class Session(
     val shuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val endlessPlay: Boolean = false,
+    /**
+     * How many songs at the front of [queue] the player does not hold yet while the rest is being filled in around the song that
+     * started the play (see [fillInIncrementally]): the player's index plus this is the queue's while [Hold.PARTIAL] is followed along.
+     * Zero whenever the player holds the queue whole.
+     */
+    val headGap: Int = 0,
     /** Why the last attempt to get a song, or the rest of the queue, ready failed: the player never got anything to fail on. */
     val loadError: String? = null,
 )
@@ -146,7 +162,7 @@ internal fun project(s: Session, p: PlayerReading): PlaybackState {
         repeatMode = s.repeatMode,
         endlessPlay = s.endlessPlay,
         // A real playback failure (bad stream URL, auth, unsupported format) used to look the same as "still loading".
-        errorMessage = p.error?.let { playerErrorText(it.kind.toString(), it.diagnostic) } ?: s.loadError,
+        errorMessage = p.error?.let { playerErrorText(it.kind.toString(), it.diagnostic, fromServer = track?.id in s.streaming) } ?: s.loadError,
         isLoading = s.loading && !shownPlaying,
     )
 }
@@ -202,6 +218,14 @@ class PlayQueue(
         val handOverSettleMs: Long = 800L,
         /** The longest anything waits for the saved queue to be restored. */
         val restoreWaitMs: Long = 3_000L,
+        /** The longest to wait, with the songs before the playing one ready, for the playing song to be clear of its end before inserting them. */
+        val insertBeforeWaitMs: Long = 4_000L,
+        /** Waits before the 1st, 2nd and 3rd go at a song that could not be added to the queue; a 4th failure gives the song up. */
+        val appendRetryDelaysMs: LongArray = longArrayOf(10_000, 30_000, 90_000),
+        /** How long a "couldn't add to the queue" line stays on Now Playing. */
+        val addErrorShownMs: Long = 15_000L,
+        /** How long to wait, with songs to add, for their server to be marked reachable again after the connection is back. */
+        val serverRecheckWaitMs: Long = 5_000L,
     )
 
     private val session = MutableStateFlow(Session())
@@ -270,6 +294,10 @@ class PlayQueue(
         startJob?.cancel()
         syncJob?.cancel()
         appendJob?.cancel()
+        appendRetryJob?.cancel()
+        appendRetries.clear()
+        appendAttempts.clear()
+        failedSync = null
         editSeq++
         inPlaceSettling = false
     }
@@ -390,11 +418,13 @@ class PlayQueue(
                 // The file could not be fetched (server slow or unreachable). Say so rather than leave a song that looks like it
                 // is loading forever; pressing play tries again, the player holds nothing.
                 AppLogger.e(TAG, "play(): could not load \"${startTrack.title}\"", e)
-                updateIf(startEpoch) { it.copy(loadError = "Couldn't load \"${startTrack.title}\": ${loadFailureReason(e)}") }
+                updateIf(startEpoch) { it.copy(loadError = "$LOAD_ERROR${loadFailureReason(e)}") }
                 return
             }
             if (startEpoch != epoch) return // a newer play began while this resolved; it owns the player
             streaming = source is SongSource.Streamed
+            // A play that started from a small stand-in leaves the real file on the phone for the next one.
+            if ((source as? SongSource.OnPhone)?.lowQuality == true) scope.launch { sources.fetchFullQuality(startTrack) }
             player.setMediaQueue(listOf(startTrack.toItem(source)), 0)
             loneItem = startTrack.id to source
             session.update {
@@ -416,17 +446,18 @@ class PlayQueue(
         // Persist the new position right away rather than at the next periodic save: a kill right after starting a song then
         // resumes from roughly the right place instead of wherever the previous song was.
         checkpoint()
-        // A lone song that is streaming goes through the same hand-over: it is swapped onto its file when that lands, which is what
-        // makes it seekable (a stream started without a declared length is not) and keeps it in the cache.
-        if (tracks.size > 1 || streaming) {
+        // A song that starts as a stream plays to its end as one: swapping it onto its file is a second or two of silence (there is no
+        // seamless swap of a stream without an SDK change), and waiting for a small file first starts later than the stream does. The
+        // cost is that this one song cannot seek; the queue after it still fills in around it.
+        if (tracks.size > 1) {
             requestSync(
                 waitForAudio = streaming,
-                swapOntoFile = startTrack.takeIf { streaming },
+                swapOntoFile = null,
                 fillQueue = tracks.size > 1,
                 onFailure = { e ->
                     // The current song is already playing; only the rest of the queue could not be fetched. Keep playing it, and say
                     // what happened: "next" still works.
-                    if (tracks.size > 1) updateIf(startEpoch) { it.copy(loadError = "Couldn't load the rest of the queue: ${loadFailureReason(e)}") }
+                    if (tracks.size > 1) updateIf(startEpoch) { it.copy(loadError = "$LOAD_ERROR${loadFailureReason(e)}") }
                 },
             )
         }
@@ -441,6 +472,7 @@ class PlayQueue(
     private fun requestSync(waitForAudio: Boolean = false, swapOntoFile: Track? = null, fillQueue: Boolean = true, onFailure: (Throwable) -> Unit) {
         val forEpoch = epoch
         syncJob?.cancel()
+        failedSync = null
         // A full hand-over reads the latest queue, appends still being resolved included, so they need not finish on their own.
         appendJob?.cancel()
         editSeq++
@@ -451,11 +483,16 @@ class PlayQueue(
                 if (waitForAudio) awaitAudioStarted()
                 swapOntoFile?.let { swapPlayingStreamOntoItsFile(forEpoch, it) }
                 if (fillQueue) handOver(forEpoch)
+                if (forEpoch == epoch) session.update { if (it.loadError?.startsWith(LOAD_ERROR) == true) it.copy(loadError = null) else it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLogger.e(TAG, "could not bring the player up to the queue", e)
-                if (forEpoch == epoch) onFailure(e)
+                if (forEpoch == epoch) {
+                    onFailure(e)
+                    // Nothing else would try again: the player holds only the song that is playing. Do it when the connection is back.
+                    if (fillQueue) failedSync = { requestSync(waitForAudio = false, swapOntoFile = null, fillQueue = true, onFailure = onFailure) }
+                }
             }
         }
     }
@@ -474,20 +511,39 @@ class PlayQueue(
      */
     private suspend fun handOver(forEpoch: Int) {
         val wanted = session.value
-        val resolved = sources.resolveQueue(wanted.queue, wanted.pendingIndex) { forEpoch == epoch } ?: return
+        if (fillInIncrementally(forEpoch, wanted)) {
+            if (forEpoch == epoch) checkpoint()
+            return
+        }
+        // A song that cannot be got must not cost the others: they are handed over, it comes off the queue and is tried again (as for an
+        // add). Before this one stalled download left the player holding only the song that was playing, with the rest listed on screen
+        // and never played, and nothing retried (2026-12-21).
+        val got = arrayOfNulls<SongSource>(wanted.queue.size)
+        val failed = mutableListOf<Pair<Int, Throwable>>()
+        sources.resolveQueueEach(wanted.queue, wanted.pendingIndex, { forEpoch == epoch }, onFailed = { i, e -> failed += i to e }) { i, source -> got[i] = source }
+        if (forEpoch != epoch) return
+        // The song being played has nothing to fall back on: its failure is the hand-over's.
+        failed.firstOrNull { it.first == wanted.pendingIndex }?.let { throw it.second }
+        val kept = wanted.queue.indices.filter { got[it] != null }
+        val queue = kept.map { wanted.queue[it] }
+        val resolved = kept.map { got[it]!! }
+        val target = kept.indexOf(wanted.pendingIndex)
+        if (failed.isNotEmpty()) {
+            failed.forEach { (i, e) -> AppLogger.d(TAG, "could not get \"${wanted.queue[i].title}\" for the queue yet: ${loadFailureReason(e)}") }
+            updateIf(forEpoch) { it.copy(queue = queue, pendingIndex = target) }
+        }
         handOverLock.withLock {
             withContext(NonCancellable) {
                 if (forEpoch != epoch) return@withContext
-                val target = wanted.pendingIndex
-                if (fillInAroundPlayingSong(forEpoch, wanted.queue, resolved, target)) return@withContext
+                if (fillInAroundPlayingSong(forEpoch, queue, resolved, target)) return@withContext
                 val savedPositionMs = player.positionMs.value
                 val wasPlaying = shownPlaying()
                 // The player's own index is meaningless until the swap lands; the queue's is what the screen shows meanwhile.
                 updateIf(forEpoch) { it.copy(hold = Hold.PARTIAL, pendingIndex = target, holdingPlaying = wasPlaying) }
                 try {
                     loneItem = null
-                    player.setMediaQueue(wanted.queue.toItems(resolved), target)
-                    updateIf(forEpoch) { it.copy(streaming = streamingOf(wanted.queue, resolved)) }
+                    player.setMediaQueue(queue.toItems(resolved), target)
+                    updateIf(forEpoch) { it.copy(streaming = streamingOf(queue, resolved)) }
                     // Flip only once the player's own index has caught up, so the switch changes nothing on screen (issue #47).
                     withTimeoutOrNull(timing.swapIndexWaitMs) { player.currentMediaItemIndex.first { it == target } }
                     updateIf(forEpoch) { it.copy(hold = Hold.WHOLE) }
@@ -506,7 +562,121 @@ class PlayQueue(
                 }
             }
         }
+        if (forEpoch == epoch && failed.isNotEmpty()) retryAppendLater(failed.map { wanted.queue[it.first] }, failed.first().second)
         if (forEpoch == epoch) checkpoint()
+    }
+
+    /**
+     * The hand-over for the common case, a play that has just started: the player holds only the song that is playing, so the rest of
+     * the queue goes in around it, a song at a time as each is ready, instead of all at once when the slowest has arrived. The songs
+     * after the playing one come first and go in as they arrive, so "up next" is there after one download, not after the whole queue's;
+     * the player never pauses (adding after the playing item does not touch it, and a song that ends before the next one lands simply
+     * carries on when it does). The songs before it go in together at the end, when none is still being fetched. Until then the player's
+     * index is short of the queue's by [Session.headGap].
+     *
+     * A song that cannot be got comes off the queue and is tried again later ([retryAppendLater]). Returns false, having changed
+     * nothing, when this is not that case (the player holds something else, or its song is not the one the queue is on).
+     */
+    private suspend fun fillInIncrementally(forEpoch: Int, wanted: Session): Boolean {
+        val lone = loneItem ?: return false
+        val target = wanted.pendingIndex
+        val queue = wanted.queue
+        if (queue.size < 2 || target !in queue.indices || lone.first != queue[target].id) return false
+        if (player.currentMediaItemIndex.value != 0 || wanted.hold != Hold.PARTIAL) return false
+        loneItem = null
+        updateIf(forEpoch) { it.copy(headGap = target, streaming = streamingOf(listOf(queue[target]), listOf(lone.second))) }
+        // The hold stays PARTIAL, so skips and jumps made meanwhile still rebuild the player instead of trusting an index into songs it
+        // does not hold yet. The song shown follows the player as it moves through the songs already inserted after the first.
+        val follow = scope.launch {
+            player.currentMediaItemIndex.collect { index ->
+                updateIf(forEpoch) { now ->
+                    if (now.hold == Hold.PARTIAL && now.headGap > 0) now.copy(pendingIndex = (index + now.headGap).coerceIn(0, (now.queue.size - 1).coerceAtLeast(0))) else now
+                }
+            }
+        }
+        try {
+            return fillInAfterAndBefore(forEpoch, queue, target, lone.second, follow)
+        } finally {
+            follow.cancel()
+        }
+    }
+
+    private suspend fun fillInAfterAndBefore(forEpoch: Int, queue: List<Track>, target: Int, loneSource: SongSource, follow: Job): Boolean {
+
+        val failed = mutableListOf<Track>()
+        var failure: Throwable? = null
+        var after = 0
+        var removedAfter = 0
+        val tail = queue.subList(target + 1, queue.size)
+        if (tail.isNotEmpty()) {
+            sources.resolveQueueEach(tail, -1, { forEpoch == epoch }, onFailed = { i, e ->
+                handOverLock.withLock {
+                    // Songs not handed over yet sit at the end of the queue, so the failed one is the next after those that went in.
+                    updateIf(forEpoch) { now -> now.copy(queue = now.queue.toMutableList().also { it.removeAt(target + 1 + after) }) }
+                }
+                removedAfter++
+                failed += tail[i]
+                failure = e
+                AppLogger.d(TAG, "could not get \"${tail[i].title}\" for the queue yet: ${loadFailureReason(e)}")
+            }) { i, source ->
+                handOverLock.withLock {
+                    withContext(NonCancellable) {
+                        if (forEpoch != epoch) return@withContext
+                        player.addMediaItems(1 + after, listOf(tail[i].toItem(source)))
+                        after++
+                        updateIf(forEpoch) { it.copy(streaming = it.streaming + streamingOf(listOf(tail[i]), listOf(source))) }
+                    }
+                }
+            }
+        }
+        if (forEpoch != epoch) return true
+
+        // The songs before the playing one: resolved in the background as well, then inserted together.
+        val head = queue.subList(0, target)
+        val got = arrayOfNulls<SongSource>(head.size)
+        if (head.isNotEmpty()) {
+            sources.resolveQueueEach(head, head.size, { forEpoch == epoch }, onFailed = { i, e ->
+                failed += head[i]
+                failure = e
+                AppLogger.d(TAG, "could not get \"${head[i].title}\" for the queue yet: ${loadFailureReason(e)}")
+            }) { i, source -> got[i] = source }
+            if (forEpoch != epoch) return true
+            // Inserting ahead of the playing song moves the player's index, and a song that finishes during it would carry on to the
+            // wrong item: not while one is about to end. By then the player may be on a later song, which is fine, it is only a shift.
+            // (Followed along until here; from now the insert itself moves the index, which the lines below account for.)
+            withTimeoutOrNull(timing.insertBeforeWaitMs) {
+                while (true) {
+                    val duration = player.durationMs.value
+                    if (duration <= 0L || duration - player.positionMs.value >= IN_PLACE_MIN_REMAINING_MS) break
+                    delay(100)
+                }
+            }
+        }
+        follow.cancel()
+        handOverLock.withLock {
+            withContext(NonCancellable) {
+                if (forEpoch != epoch) return@withContext
+                val keptIndices = head.indices.filter { got[it] != null }
+                val dropped = head.size - keptIndices.size
+                // Failed songs before the playing one leave the queue first, in one step with the gap that shrinks by as many.
+                if (dropped > 0) {
+                    updateIf(forEpoch) { now ->
+                        now.copy(queue = now.queue.filterIndexed { qi, _ -> qi >= head.size || got[qi] != null }, headGap = now.headGap - dropped)
+                    }
+                }
+                if (keptIndices.isNotEmpty()) {
+                    val items = keptIndices.map { head[it].toItem(got[it]!!) }
+                    val shiftedTo = player.currentMediaItemIndex.value + items.size
+                    updateIf(forEpoch) { it.copy(hold = Hold.PARTIAL, pendingIndex = (it.headGap + player.currentMediaItemIndex.value)) }
+                    player.addMediaItems(0, items)
+                    withTimeoutOrNull(timing.swapIndexWaitMs) { player.currentMediaItemIndex.first { it == shiftedTo } }
+                    updateIf(forEpoch) { it.copy(streaming = it.streaming + streamingOf(keptIndices.map { i -> head[i] }, keptIndices.map { i -> got[i]!! })) }
+                }
+                updateIf(forEpoch) { it.copy(hold = Hold.WHOLE, headGap = 0) }
+            }
+        }
+        if (forEpoch == epoch && failed.isNotEmpty()) retryAppendLater(failed, failure ?: IOException("the connection dropped"))
+        return true
     }
 
     /**
@@ -668,34 +838,133 @@ class PlayQueue(
         session.update { it.copy(queue = it.queue + tracks) }
         val previous = appendJob
         appendJob = scope.launch {
-            var handedOver = 0
+            // Songs dealt with so far, handed to the player or given up on: what is left is what an unexpected failure leaves behind.
+            val dealtWith = BooleanArray(tracks.size)
+            val failed = mutableListOf<Track>()
+            var lastFailure: Throwable? = null
             try {
                 previous?.join()
                 // Each song goes to the player as soon as it is on the phone (the ones before it first), not all together when the slowest
                 // has arrived: with endless play topping up while the person skips, the first of a batch can play seconds before the last.
-                sources.resolveQueueEach(tracks, 0, { forEpoch == epoch }) { index, source ->
+                sources.resolveQueueEach(
+                    tracks, 0, { forEpoch == epoch },
+                    onFailed = { index, e ->
+                        // One song could not be got (a download stalled or dropped). The others carry on. This one comes off the queue now,
+                        // before the ones after it are handed over, so the queue shown and the player's stay in step; it is tried again below.
+                        handOverLock.withLock { updateIf(forEpoch) { now -> now.copy(queue = now.queue.withoutLast(tracks[index])) } }
+                        dealtWith[index] = true
+                        failed += tracks[index]
+                        lastFailure = e
+                        AppLogger.d(TAG, "could not get \"${tracks[index].title}\" for the queue yet: ${loadFailureReason(e)}")
+                    },
+                ) { index, source ->
                     handOverLock.withLock {
                         withContext(NonCancellable) {
                             if (forEpoch != epoch) return@withContext
                             val one = listOf(tracks[index])
                             player.addMediaItems(Int.MAX_VALUE, one.toItems(listOf(source)))
                             updateIf(forEpoch) { it.copy(streaming = it.streaming + streamingOf(one, listOf(source))) }
-                            handedOver = index + 1
+                            dealtWith[index] = true
+                            appendAttempts.remove(tracks[index].id)
                         }
                     }
                 }
                 if (forEpoch == epoch) checkpoint()
+                if (forEpoch == epoch) {
+                    if (failed.isNotEmpty()) retryAppendLater(failed, lastFailure ?: IOException("connection dropped"))
+                    else if (appendRetries.isEmpty()) clearAppendError()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLogger.e(TAG, "could not add to the queue", e)
-                val missing = tracks.drop(handedOver)
+                val missing = tracks.filterIndexed { i, _ -> !dealtWith[i] }
                 updateIf(forEpoch) { now ->
                     // Take back what was shown and never reached the player, if nothing has been put after it; either way say why.
                     val kept = if (missing.isNotEmpty() && now.queue.takeLast(missing.size) == missing) now.queue.dropLast(missing.size) else now.queue
-                    now.copy(queue = kept, loadError = "Couldn't add to the queue: ${loadFailureReason(e)}")
+                    now.copy(queue = kept, loadError = "$ADD_ERROR${loadFailureReason(e)}")
                 }
+                showAddErrorBriefly()
             }
+        }
+    }
+
+    private fun List<Track>.withoutLast(track: Track): List<Track> {
+        val at = indexOfLast { it === track }.takeIf { it >= 0 } ?: lastIndexOf(track)
+        return if (at < 0) this else toMutableList().also { it.removeAt(at) }
+    }
+
+    // ---- quiet retries of songs that could not be got ----
+
+    /** Songs that could not be added yet, waiting for another go (from [retryAppendLater]); they are not on the queue meanwhile. */
+    private val appendRetries = mutableListOf<Track>()
+    /** How many times each song has failed to be added, so a song that never arrives is given up on and said so. */
+    private val appendAttempts = HashMap<String, Int>()
+    private var appendRetryJob: Job? = null
+    /** Set when a whole hand-over failed (the song that is playing could not be got): run again when the connection is back. */
+    private var failedSync: (() -> Unit)? = null
+
+    /**
+     * A download that stalled or dropped is not a reason to tell the person anything yet: the connection usually comes back within
+     * seconds (a cell handover, the VPN reconnecting). The songs are tried again after [Timing.appendRetryDelaysMs], and at once when the
+     * connection returns ([retryAppendsNow]); only a song that fails every time is given up on, with one line saying why. Before
+     * this, one stalled download threw away the whole batch with an error that stayed on screen (2026-12-20: 5 songs lost to a 76 s stall).
+     */
+    private fun retryAppendLater(failed: List<Track>, why: Throwable) {
+        val giveUp = mutableListOf<Track>()
+        for (t in failed) {
+            val n = (appendAttempts[t.id] ?: 0) + 1
+            appendAttempts[t.id] = n
+            if (n > timing.appendRetryDelaysMs.size) giveUp += t else appendRetries += t
+        }
+        giveUp.forEach { appendAttempts.remove(it.id) }
+        if (giveUp.isNotEmpty()) {
+            AppLogger.e(TAG, "gave up adding ${giveUp.size} songs to the queue: ${loadFailureReason(why)}")
+            session.update { it.copy(loadError = "$ADD_ERROR${loadFailureReason(why)}") }
+            showAddErrorBriefly()
+        }
+        if (appendRetries.isEmpty() || appendRetryJob?.isActive == true) return
+        val delayMs = timing.appendRetryDelaysMs[(appendRetries.maxOf { appendAttempts[it.id] ?: 1 } - 1).coerceIn(0, timing.appendRetryDelaysMs.lastIndex)]
+        AppLogger.d(TAG, "will try again in ${delayMs / 1000} s to add: ${appendRetries.joinToString { "\"${it.title}\"" }}")
+        appendRetryJob = scope.launch {
+            delay(delayMs)
+            retryAppendsNow()
+        }
+    }
+
+    /**
+     * The connection is back (or the wait is over): add the songs that could not be added, now. A song whose server is still marked
+     * unreachable is not tried yet (it would come back as the "unreachable" placeholder, a dead entry in the queue: seen on the phone,
+     * the reconnect landing 3 s before the server's own recheck); it is looked at again in [Timing.serverRecheckWaitMs], and that does not
+     * count as one of its attempts.
+     */
+    fun retryAppendsNow() {
+        failedSync?.let { failedSync = null; it() }
+        if (appendRetries.isEmpty()) return
+        appendRetryJob?.cancel()
+        val (ready, waiting) = appendRetries.partition { isPlayable(it) }
+        appendRetries.clear()
+        appendRetries += waiting
+        if (waiting.isNotEmpty()) {
+            appendRetryJob = scope.launch {
+                delay(timing.serverRecheckWaitMs)
+                retryAppendsNow()
+            }
+        }
+        if (ready.isEmpty()) return
+        AppLogger.d(TAG, "trying again to add ${ready.size} songs to the queue")
+        scope.launch { addToQueue(ready) }
+    }
+
+    private fun clearAppendError() {
+        session.update { if (it.loadError?.startsWith(ADD_ERROR) == true) it.copy(loadError = null) else it }
+    }
+
+    /** A "couldn't add" line is news, not a standing fault (the music carries on): it goes after [Timing.addErrorShownMs], as the person is not asked to act on it. */
+    private fun showAddErrorBriefly() {
+        scope.launch {
+            delay(timing.addErrorShownMs)
+            clearAppendError()
         }
     }
 
@@ -713,8 +982,8 @@ class PlayQueue(
         requestSync(onFailure = {
             // A song that is not downloaded could not be fetched: put the queue back as it was rather than show one the player does not hold.
             session.update { now ->
-                if (now.queue === newQueue) now.copy(queue = before.queue, pendingIndex = before.pendingIndex, loadError = "Couldn't update the queue: ${loadFailureReason(it)}")
-                else now.copy(loadError = "Couldn't update the queue: ${loadFailureReason(it)}")
+                if (now.queue === newQueue) now.copy(queue = before.queue, pendingIndex = before.pendingIndex, loadError = "Edit failed: ${loadFailureReason(it)}")
+                else now.copy(loadError = "Edit failed: ${loadFailureReason(it)}")
             }
         })
     }
@@ -1058,6 +1327,8 @@ class PlayQueue(
         const val SETTLE_WAIT_MS = 4_000L
         const val SETTLE_POLL_MS = 50L
         const val TAG = "PlayQueue"
+        const val ADD_ERROR = "Add failed: "
+        const val LOAD_ERROR = "Load failed: "
 
         /** The player's own "previous" restarts the song instead of going back once it is this far in. */
         const val PREVIOUS_RESTARTS_AFTER_MS = 3_000L

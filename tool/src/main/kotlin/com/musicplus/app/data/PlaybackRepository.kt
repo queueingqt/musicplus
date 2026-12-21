@@ -23,6 +23,7 @@ import com.musicplus.app.data.playback.PlayerErrorHandler
 import com.musicplus.app.data.playback.PlaybackPersistence
 import com.musicplus.app.data.playback.ScrobbleSink
 import com.musicplus.app.data.playback.SleepTimer
+import com.musicplus.app.data.playback.SongFileReport
 import com.musicplus.app.data.playback.StreamCache
 import com.musicplus.app.data.playback.TrackEnd
 import com.musicplus.app.data.playback.TrackEndAction
@@ -84,6 +85,8 @@ class PlaybackRepository(
     private val appSettingsRepository: AppSettingsRepository,
     /** The connection type, for fetching and for the quality to ask for, and the one that orders and paces every fetch. */
     private val gate: FetchGate,
+    /** The folders a song's files can be in, for the error log (see [SongFileReport]). */
+    private val fileDirs: List<java.io.File> = emptyList(),
     /** What has been listened to, and when: recorded as listens count, read by endless play. */
     private val playHistoryDao: PlayHistoryDao,
     private val albumDao: AlbumDao,
@@ -106,7 +109,7 @@ class PlaybackRepository(
         SupervisorJob() + Dispatchers.Main.immediate +
             CoroutineExceptionHandler { _, e ->
                 AppLogger.e("PlaybackRepository", "uncaught in a playback coroutine", e)
-                playQueue.noteFailure("Couldn't load audio: ${loadFailureReason(e)}")
+                playQueue.noteFailure("Play failed: ${loadFailureReason(e)}")
             },
     )
 
@@ -137,6 +140,15 @@ class PlaybackRepository(
 
     /** The album-art hint of the current play, if any: applies only to songs of the album it was given for. */
     val albumArtHint: StateFlow<AlbumArtHint?> = playQueue.albumArtHint
+
+    /** The connection is back: songs that could not be added to the queue are tried again at once, and a song that stopped for want of it carries on. */
+    fun onReconnected() {
+        // On this repository's own (main) scope: the queue and the handler are not thread-safe, and the caller is on a background one.
+        scope.launch {
+            playQueue.retryAppendsNow()
+            playerErrors.onReconnected()
+        }
+    }
 
     /** The state, read synchronously: seeds a fresh screen's `stateIn` so Now Playing does not flash to empty on every navigation. */
     fun currentSnapshot(): PlaybackState = playQueue.snapshot()
@@ -225,6 +237,7 @@ class PlaybackRepository(
         onServerUnreachable = onServerUnreachable,
         notify = { NoteModal.show(it) },
         onNothingPlayable = { endlessPlayer.rescue() },
+        describeSong = { SongFileReport.of(it.id, fileDirs) },
     ).also { it.start() }
 
     // Saving and restoring the queue and playback state across a restart is PlaybackPersistence's; this only applies what it restored.
@@ -395,6 +408,7 @@ object PlaybackRepositoryHolder {
                 playbackStateRepository = graph.playbackStateRepository,
                 appSettingsRepository = graph.appSettingsRepository,
                 gate = graph.fetchGate,
+                fileDirs = graph.songFileDirs,
                 playHistoryDao = graph.playHistoryDao,
                 albumDao = graph.database.albumDao(),
                 curationStore = graph.curationStore,

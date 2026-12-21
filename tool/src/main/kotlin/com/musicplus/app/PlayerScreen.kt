@@ -371,7 +371,7 @@ class PlayerScreen(private val sealedActivity: SealedLightActivity) :
 
                 if (state.errorMessage != null) {
                     LightText(
-                        text = "Playback error: ${state.errorMessage}",
+                        text = state.errorMessage.orEmpty(),
                         variant = LightTextVariant.Fine,
                         modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp()),
                     )

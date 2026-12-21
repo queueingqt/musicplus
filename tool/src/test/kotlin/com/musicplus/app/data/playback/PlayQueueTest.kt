@@ -91,7 +91,7 @@ class PlayQueueTest {
         settled(5)
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
         assertEquals(1, player.count("setMediaQueue"), "the playing song was never swapped out: ${player.calls}")
-        assertEquals(listOf("addMediaItems(1, 2)", "addMediaItems(0, 2)"), player.calls.filter { it.startsWith("add") }, "the rest went in around it")
+        assertEquals(listOf("addMediaItems(1, 1)", "addMediaItems(2, 1)", "addMediaItems(0, 2)"), player.calls.filter { it.startsWith("add") }, "the rest went in around it")
         assertTrue(player.calls.none { it.startsWith("seekTo") }, "nothing to put back: ${player.calls}")
         val s = queue.snapshot()
         assertEquals(2, s.currentIndex)
@@ -105,7 +105,7 @@ class PlayQueueTest {
         queue.play(tracks(5), 2)
         player.playFor(5_000)
         settled(5)
-        assertEquals(listOf("pause", "setMediaQueue(1, 0)", "play", "addMediaItems(1, 2)", "addMediaItems(0, 2)"), player.calls.toList(), "one swap at the start, none after")
+        assertEquals(listOf("pause", "setMediaQueue(1, 0)", "play", "addMediaItems(1, 1)", "addMediaItems(2, 1)", "addMediaItems(0, 2)"), player.calls.toList(), "one swap at the start, none after; the next songs one by one as they arrive")
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
         assertEquals(2, queue.snapshot().currentIndex)
         assertEquals(5_000L, queue.snapshot().positionMs, "the song never stopped, so there is no position to put back")
@@ -113,46 +113,75 @@ class PlayQueueTest {
     }
 
     @Test
-    fun aStreamedSongIsPutOnItsFileOnceWithItsPositionAndTheRestGoesInAroundIt() = run {
+    fun aSongAboutToEndStillHasTheRestFilledInAroundItWithoutASwap() = run {
+        sources.queueLatencyMs = 40
+        queue.play(tracks(5), 2)
+        player.playFor(199_000) // the songs after it go in at once, and a song that ends first just carries on into them
+        settled(5)
+        assertEquals(1, player.count("setMediaQueue"), "never swapped: ${player.calls}")
+        assertEquals(tracks(5).map { it.title }, player.heldTitles)
+    }
+
+    @Test
+    fun aPlayThatStartedFromASmallCopyIsNeverSwappedAndFetchesTheRealOneForNextTime() = run {
+        sources.lowQualityStart = true
+        sources.queueLatencyMs = 40
+        queue.play(tracks(4), 1)
+        settled(4)
+        assertEquals(listOf("a:1"), sources.fullFetches.toList(), "the real file is fetched for the next play")
+        assertEquals(1, player.count("setMediaQueue"), "the small copy plays to the end of the song, no swap: ${player.calls}")
+        assertTrue(queue.snapshot().canSeek, "a file, so it seeks")
+        assertEquals(tracks(4).map { it.title }, player.heldTitles)
+    }
+
+    @Test
+    fun aSongThatStartsAsAStreamPlaysToItsEndAsOneAndTheRestGoesInAroundIt() = run {
         sources.streamStart = true
         sources.queueLatencyMs = 40
         queue.play(tracks(5), 2)
         player.playFor(5_000)
         settled(5)
         val calls = player.calls.toList()
-        assertEquals(2, calls.count { it.startsWith("setMediaQueue") }, "the stream, then its file; never a third swap: $calls")
-        assertTrue("setMediaQueue(1, 0, 5000)" in calls, "the file takes over from where the stream was, in the one call: $calls")
-        assertTrue(calls.none { it.startsWith("seekTo") }, "no separate seek: $calls")
-        assertEquals(listOf("addMediaItems(1, 2)", "addMediaItems(0, 2)"), calls.filter { it.startsWith("add") }, "the queue goes in around the file")
+        assertEquals(1, calls.count { it.startsWith("setMediaQueue") }, "the stream is never swapped onto a file: $calls")
+        assertTrue(calls.none { it.startsWith("seekTo") }, "$calls")
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
-        assertTrue(queue.snapshot().canSeek, "on its file the song can seek")
         assertEquals(2, queue.snapshot().currentIndex)
+        assertTrue(!queue.snapshot().canSeek, "a stream has no length to seek in")
     }
 
-    /** The swap is silent for about a second; the screen says so (the loading icon) instead of showing "playing" through it. */
     @Test
-    fun theSwapOntoTheFileShowsLoadingWhileItIsSilentAndPlayingAgainAfter() = run {
+    fun aLoneStreamedSongIsLeftAloneToo() = run {
         sources.streamStart = true
-        sources.queueLatencyMs = 40
-        val seen = mutableListOf<PlaybackState>()
-        scope.launch { queue.state.collect { seen += it } }
-        queue.play(tracks(5), 2)
-        player.playFor(5_000)
-        settled(5)
-        val afterStart = seen.dropWhile { !it.isPlaying }
-        assertTrue(afterStart.any { it.isLoading && !it.isPlaying }, "loading was shown while the swap was silent")
-        assertTrue(afterStart.dropWhile { !it.isLoading }.any { it.isPlaying && !it.isLoading }, "and playing came back")
+        queue.play(tracks(1), 0)
+        player.playFor(2_000)
+        settled(1)
+        assertEquals(1, player.count("setMediaQueue"), player.calls.toString())
     }
 
     @Test
-    fun aSongAboutToEndIsHandedOverBySwapInsteadOfFilledAround() = run {
-        sources.queueLatencyMs = 40
+    fun theNextSongsGoInOneByOneAsTheyArriveNotAllWhenTheSlowestHas() = run {
+        sources.songLatencyMs = mapOf("a:3" to 30L, "a:4" to 400L)
         queue.play(tracks(5), 2)
-        player.playFor(199_000) // a finished item would move on to the first song inserted after it
-        settled(5)
-        assertEquals(2, player.count("setMediaQueue"), "the swap puts it back where it was: ${player.calls}")
-        assertEquals(0, player.count("addMediaItems"))
+        until { player.held.size == 2 }
+        assertEquals(listOf("t2", "t3"), player.heldTitles, "the next song is in before the one after it has arrived")
+        assertEquals(2, queue.snapshot().currentIndex, "shown on the song that is playing, though the player holds only part of the queue")
+        until { player.held.size == 5 }
         assertEquals(tracks(5).map { it.title }, player.heldTitles)
+        assertEquals(1, player.count("setMediaQueue"))
+    }
+
+    @Test
+    fun aSongThatCannotBeGotDuringAPlayIsLeftOutAndAddedLaterInPlace() = run {
+        sources.failSongs += "a:3"
+        queue.play(tracks(5), 2)
+        until { player.held.size == 4 }
+        assertEquals(listOf("t0", "t1", "t2", "t4"), player.heldTitles)
+        assertEquals(player.heldTitles, queue.snapshot().titles)
+        assertEquals(2, queue.snapshot().currentIndex)
+        sources.failSongs.clear()
+        until { player.held.size == 5 }
+        assertEquals(listOf("t0", "t1", "t2", "t4", "t3"), player.heldTitles)
+        assertEquals(1, player.count("setMediaQueue"))
     }
 
     /** #47: the icon and the index must not move through the hand-over (the icon used to go PAUSE, PLAY, PAUSE, PLAY, PAUSE). */
@@ -177,17 +206,6 @@ class PlayQueueTest {
         delay(120)
         assertTrue(sources.queueCalls.isEmpty(), "fetching the queue beside a stream that has not started starved it for 95 s on the phone")
         until { sources.queueCalls.isNotEmpty() }
-    }
-
-    @Test
-    fun aLoneSongThatStreamsIsSwappedOntoItsFile() = run {
-        sources.streamStart = true
-        queue.play(tracks(1), 0)
-        assertFalse(queue.snapshot().canSeek, "a transcoded stream cannot seek")
-        settled(1)
-        until { player.swaps.size == 2 }
-        delay(60)
-        assertTrue(queue.snapshot().canSeek, "on its file it can")
     }
 
     @Test
@@ -225,7 +243,7 @@ class PlayQueueTest {
         sources.failStart = IOException("connection reset")
         queue.play(tracks(3), 0)
         val s = queue.snapshot()
-        assertTrue(s.errorMessage!!.contains("Couldn't load"))
+        assertTrue(s.errorMessage!!.contains("Load failed"))
         assertFalse(s.isLoading)
         assertEquals(0, player.count("setMediaQueue"))
         sources.failStart = null
@@ -336,19 +354,6 @@ class PlayQueueTest {
     }
 
     /** The position used to be read before the queue was resolved, so a slow resolve replayed the stretch that had played meanwhile. */
-    @Test
-    fun thePositionOfASwapIsReadAfterTheResolveNotBefore() = run {
-        sources.queueLatencyMs = 100
-        queue.play(tracks(5), 0)
-        until { queue.snapshot().isPlaying }
-        player.playFor(198_000) // so little is left that the swap, not the fill-in, is used
-        delay(40)
-        player.playFor(1_500)
-        until { player.count("setMediaQueue") == 2 }
-        delay(80)
-        assertTrue("seekTo(199500)" in player.calls, "put back at where it is now, not where it was: ${player.calls}")
-    }
-
     /** Issue #23: removing and moving songs is told to the player as removals and moves, so the song that is playing is never rebuilt. */
     @Test
     fun aRunOfEditsIsAppliedInPlaceAndThePlayerIsNeverRebuilt() = run {
@@ -395,7 +400,84 @@ class PlayQueueTest {
         until { queue.snapshot().errorMessage != null }
         assertEquals(4, queue.snapshot().queue.size, "the queue that is shown is the one the player holds")
         assertEquals(4, player.held.size)
-        assertTrue(queue.snapshot().errorMessage!!.contains("Couldn't add to the queue"))
+        assertTrue(queue.snapshot().errorMessage!!.contains("Add failed"))
+    }
+
+    @Test
+    fun oneStalledSongDoesNotThrowAwayTheOnesThatArrivedAndIsAddedWhenItCan() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        sources.failSongs += "a:3"
+        queue.addToQueue(listOf(track(2), track(3), track(4)))
+        until { player.held.size == 4 }
+        assertEquals(listOf("t0", "t1", "t2", "t4"), player.heldTitles, "the songs that arrived are in, in order, and the stalled one is not")
+        assertEquals(player.heldTitles, queue.snapshot().titles, "the queue shown is the one the player holds")
+        assertNull(queue.snapshot().errorMessage, "nothing is said while it is being retried")
+        sources.failSongs.clear()
+        until { player.held.size == 5 }
+        assertEquals(listOf("t0", "t1", "t2", "t4", "t3"), player.heldTitles)
+        assertNull(queue.snapshot().errorMessage)
+    }
+
+    @Test
+    fun aSongThatNeverArrivesIsGivenUpAfterTheRetriesWithOnePlainLineThatThenGoes() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        sources.failSongs += "a:2"
+        queue.addToQueue(listOf(track(2)))
+        until { queue.snapshot().errorMessage != null }
+        val line = queue.snapshot().errorMessage!!
+        assertTrue(line.startsWith("Add failed: connection dropped"), line)
+        assertEquals(2, player.held.size)
+        assertEquals(2, queue.snapshot().queue.size)
+        until { queue.snapshot().errorMessage == null }
+    }
+
+    @Test
+    fun theConnectionComingBackAddsTheStalledSongsAtOnce() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        sources.failSongs += "a:2"
+        queue.addToQueue(listOf(track(2)))
+        until { sources.queueCalls.size >= 2 }
+        sources.failSongs.clear()
+        queue.retryAppendsNow()
+        until { player.held.size == 3 }
+        assertEquals(tracks(3).map { it.title }, player.heldTitles)
+    }
+
+    @Test
+    fun aStalledSongWhoseServerIsStillMarkedDownIsNotAddedAsADeadEntryButWaitsForTheServer() = run {
+        queue.play(tracks(2), 0)
+        settled(2)
+        sources.failSongs += "a:2"
+        queue.addToQueue(listOf(track(2)))
+        until { sources.queueCalls.size >= 2 }
+        sources.failSongs.clear()
+        playable = { it.title != "t2" } // the server is still marked unreachable when the connection comes back
+        val calls = sources.queueCalls.size
+        queue.retryAppendsNow()
+        delay(150)
+        assertEquals(calls, sources.queueCalls.size, "not tried while its server is marked down")
+        assertEquals(2, player.held.size)
+        playable = { true } // the server's own recheck has answered
+        until { player.held.size == 3 }
+        assertEquals(tracks(3).map { it.title }, player.heldTitles)
+    }
+
+    @Test
+    fun aPlayWhereOneSongCannotBeGotHandsOverTheRestAndAddsItLaterWithoutAPause() = run {
+        sources.failSongs += "a:2"
+        queue.play(tracks(5), 0)
+        until { player.held.size == 4 }
+        assertEquals(listOf("t0", "t1", "t3", "t4"), player.heldTitles)
+        assertEquals(player.heldTitles, queue.snapshot().titles, "what is shown is what the player holds")
+        assertNull(queue.snapshot().errorMessage, "nothing is said while it is retried")
+        assertEquals(1, player.count("setMediaQueue"), "only the start: the others were filled in around the playing song, no swap")
+        sources.failSongs.clear()
+        until { player.held.size == 5 }
+        assertEquals(listOf("t0", "t1", "t3", "t4", "t2"), player.heldTitles)
+        assertEquals(1, player.count("setMediaQueue"))
     }
 
     @Test
@@ -642,8 +724,8 @@ class PlayQueueTest {
         queue.play(tracks(3), 0)
         settled(3)
         queue.skipToPrevious()
-        until { player.swaps.size == 3 }
-        assertEquals(listOf("t2"), player.swaps[2])
+        until { player.swaps.lastOrNull() == listOf("t2") } // the songs now arrive one by one, so the count of states is not fixed
+        assertEquals(listOf("t2"), player.swaps.last())
     }
 
     @Test
@@ -855,6 +937,7 @@ class PlayQueueTest {
         val FAST = PlayQueue.Timing(
             startPlaybackWaitMs = 200, streamStartWaitMs = 250, swapIndexWaitMs = 100, durationWaitMs = 300,
             handOverResumeWaitMs = 100, handOverSettleMs = 10, restoreWaitMs = 100,
+            appendRetryDelaysMs = longArrayOf(60, 60, 60), addErrorShownMs = 300, serverRecheckWaitMs = 40,
         )
     }
 }

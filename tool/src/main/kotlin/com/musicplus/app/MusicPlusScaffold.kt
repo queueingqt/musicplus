@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,6 +103,9 @@ fun MusicPlusScaffold(
     }
 }
 
+/** What [MiniPlayerBar] shows of the playback state. */
+private data class MiniPlayerState(val track: Track?, val isLoading: Boolean, val isPlaying: Boolean)
+
 /**
  * Fixed bottom row showing the current track and a play/pause control, visible
  * on every screen that adopts [MusicPlusScaffold] (all but PlayerScreen itself,
@@ -118,8 +124,12 @@ fun MusicPlusScaffold(
 @Composable
 private fun MiniPlayerBar(onClick: () -> Unit, onSleepTimerClick: () -> Unit) {
     val playback = PlaybackRepositoryHolder.current.collectAsState().value ?: return
-    val state by playback.state.collectAsState(initial = playback.currentSnapshot())
-    val track = state.currentTrack ?: return
+    // Only what this bar shows. The full state changes with every position tick (four a second) and this bar never shows the position, so
+    // collecting all of it recomposed the bar, on every screen, four times a second for nothing.
+    val state by remember(playback) {
+        playback.state.map { MiniPlayerState(it.currentTrack, it.isLoading, it.isPlaying) }.distinctUntilChanged()
+    }.collectAsState(initial = playback.currentSnapshot().let { MiniPlayerState(it.currentTrack, it.isLoading, it.isPlaying) })
+    val track = state.track ?: return
 
     Row(
         modifier = Modifier

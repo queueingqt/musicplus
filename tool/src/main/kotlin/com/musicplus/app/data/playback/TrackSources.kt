@@ -5,6 +5,7 @@ import com.musicplus.app.data.AppLogger
 import com.musicplus.app.data.FetchGate
 import com.musicplus.app.data.ServerScope
 import com.musicplus.app.data.playerCanFetch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -30,7 +31,7 @@ sealed interface SongSource {
      * A finished file: a download, a copy kept from playing it before, one fetched just now, or, for a song that cannot be played, a
      * copy at another quality or a path that never exists (see [StreamCache.placeholder]).
      */
-    data class OnPhone(val file: File) : SongSource {
+    data class OnPhone(val file: File, val lowQuality: Boolean = false) : SongSource {
         override val seekable get() = true
     }
 
@@ -48,6 +49,12 @@ interface SongSources {
     /** The song a play starts from. */
     suspend fun resolveStart(track: Track): SongSource
 
+    /**
+     * The song's file at the quality the connection calls for, fetched quietly in the background: a play that had to start from a
+     * low-quality copy leaves the real one on the phone for the next time. Nothing to do for a source with nothing to fetch.
+     */
+    suspend fun fetchFullQuality(track: Track) {}
+
     /** Every song of [tracks] (one is playing at [current]), or null when [stillWanted] turned false. See [TrackSources.resolveQueue]. */
     suspend fun resolveQueue(tracks: List<Track>, current: Int, stillWanted: () -> Boolean = { true }): List<SongSource>?
 
@@ -55,8 +62,18 @@ interface SongSources {
      * As [resolveQueue], but each song is passed to [onEach] (with its index) as soon as it is ready, in order, instead of all together
      * when the slowest has arrived: the first can be played while the rest are still being fetched. Returns early when [stillWanted] turns false.
      * The default waits for all of them, which is all a source with nothing to fetch needs.
+     *
+     * A song that cannot be got (its download stalled or failed) goes to [onFailed] with its index, in order like the others, and the
+     * rest carry on: one stalled download must not throw away the songs that arrived. The default rethrows, which is the old
+     * all-or-nothing behaviour for a source that cannot tell which song failed.
      */
-    suspend fun resolveQueueEach(tracks: List<Track>, current: Int, stillWanted: () -> Boolean = { true }, onEach: suspend (Int, SongSource) -> Unit) {
+    suspend fun resolveQueueEach(
+        tracks: List<Track>,
+        current: Int,
+        stillWanted: () -> Boolean = { true },
+        onFailed: suspend (Int, Throwable) -> Unit = { _, e -> throw e },
+        onEach: suspend (Int, SongSource) -> Unit,
+    ) {
         val all = resolveQueue(tracks, current, stillWanted) ?: return
         all.forEachIndexed { index, source -> onEach(index, source) }
     }
@@ -98,6 +115,9 @@ class TrackSources(
     private val canStream: (url: String) -> Boolean = ::playerCanFetch,
     /** How long a start on Wi-Fi waits for the song's own file before streaming it; a parameter so a test need not wait seconds. */
     private val fileFirstWaitMs: Long = FILE_FIRST_WAIT_MS,
+    /** How long a start waits for a small low-quality copy of the song, when its own file was not there in time, before it streams; 0 turns it off. */
+    private val lowStartWaitMs: Long = LOW_START_WAIT_MS,
+    private val lowStartKbps: Int = LOW_START_KBPS,
 ) : SongSources {
     /**
      * The song a play starts from: fetched at the top priority, or streamed when it is not cached, so audio begins at once.
@@ -113,9 +133,42 @@ class TrackSources(
         if (onWifi()) {
             val file = withTimeoutOrNull(fileFirstWaitMs) { resolve(track, kbps, streamIfUncached = false) { FetchGate.Priority.NOW_PLAYING } }
             if (file != null) return file
-            AppLogger.d(TAG, "resolveStart(${track.id}): its file was not on the phone within $fileFirstWaitMs ms, streaming it")
+            AppLogger.d(TAG, "resolveStart(${track.id}): its file was not on the phone within $fileFirstWaitMs ms")
         }
-        return resolve(track, kbps, streamIfUncached = true) { FetchGate.Priority.NOW_PLAYING }
+        val first = resolve(track, kbps, streamIfUncached = true) { FetchGate.Priority.NOW_PLAYING }
+        if (first !is SongSource.Streamed) return first
+        return lowQualityStart(track, kbps) ?: first
+    }
+
+    /**
+     * What stands in for the stream: a small, low-bitrate copy of the whole song, fetched in full first. It has a length, so it seeks,
+     * and it is a file like any other, so the song plays to its end from it and is never swapped (the swap of a stream onto its file
+     * is a second or two of silence). The cost is the song's quality for this one play, and a start that waits for a small file
+     * instead of beginning at once; past [lowStartWaitMs] the stream starts as before. Null when it is off, when the song is
+     * already asked for at or below that bitrate, or when the small file did not arrive in time.
+     */
+    private suspend fun lowQualityStart(track: Track, kbps: Int?): SongSource.OnPhone? {
+        if (lowStartWaitMs <= 0L || (kbps != null && kbps <= lowStartKbps)) return null
+        val file = withTimeoutOrNull(lowStartWaitMs) {
+            resolve(track, lowStartKbps, streamIfUncached = false) { FetchGate.Priority.NOW_PLAYING }
+        } as? SongSource.OnPhone
+        if (file == null) {
+            AppLogger.d(TAG, "resolveStart(${track.id}): no ${lowStartKbps} kbps copy within $lowStartWaitMs ms, streaming it")
+            return null
+        }
+        AppLogger.d(TAG, "resolveStart(${track.id}): playing from a ${lowStartKbps} kbps copy; the real one is fetched for next time")
+        return file.copy(lowQuality = true)
+    }
+
+    override suspend fun fetchFullQuality(track: Track) {
+        val kbps = streamKbps()
+        try {
+            resolve(track, kbps, streamIfUncached = false) { FetchGate.Priority.UP_NEXT }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.d(TAG, "fetchFullQuality(${track.id}): $e")
+        }
     }
 
     /**
@@ -145,7 +198,13 @@ class TrackSources(
         return sources.map { it!! }
     }
 
-    override suspend fun resolveQueueEach(tracks: List<Track>, current: Int, stillWanted: () -> Boolean, onEach: suspend (Int, SongSource) -> Unit) {
+    override suspend fun resolveQueueEach(
+        tracks: List<Track>,
+        current: Int,
+        stillWanted: () -> Boolean,
+        onFailed: suspend (Int, Throwable) -> Unit,
+        onEach: suspend (Int, SongSource) -> Unit,
+    ) {
         val kbps = streamKbps()
         val fetchAhead = if (onWifi()) tracks.indices else current..(current + UP_NEXT_COUNT)
         coroutineScope {
@@ -154,14 +213,22 @@ class TrackSources(
                 async {
                     if (!stillWanted()) return@async null
                     val track = tracks[index]
-                    resolve(track, kbps, streamIfUncached = index !in fetchAhead) { priorityOf(track.id) ?: FetchGate.Priority.QUEUE }
+                    // A failure is a result, not an exception: an exception out of one async would cancel its siblings, which are the
+                    // songs that are still arriving.
+                    try {
+                        Result.success(resolve(track, kbps, streamIfUncached = index !in fetchAhead) { priorityOf(track.id) ?: FetchGate.Priority.QUEUE })
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
                 }
             }
             try {
                 for (index in tracks.indices) {
-                    val source = pending[index].await() ?: return@coroutineScope
+                    val result = pending[index].await() ?: return@coroutineScope
                     if (!stillWanted()) return@coroutineScope
-                    onEach(index, source)
+                    result.fold({ onEach(index, it) }, { onFailed(index, it) })
                 }
             } finally {
                 pending.forEach { it.cancel() }
@@ -206,5 +273,11 @@ class TrackSources(
 
         /** How long a play on Wi-Fi waits for the song's own file before streaming it (see [resolveStart]). */
         const val FILE_FIRST_WAIT_MS = 5_000L
+
+        /** How long a start waits for the small low-quality copy before streaming (see [lowQualityStart]). Off: it starts later than the stream does, so the stream is played whole. */
+        const val LOW_START_WAIT_MS = 0L
+
+        /** The bitrate of that copy: small enough to arrive in seconds on a weak link, good enough to listen to. */
+        const val LOW_START_KBPS = 64
     }
 }

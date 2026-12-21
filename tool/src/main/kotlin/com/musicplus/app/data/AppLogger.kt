@@ -19,13 +19,16 @@ import kotlin.concurrent.withLock
  * function here returns at once when [BuildConfig.DEBUG] is false. Light's tool guidelines allow no collecting
  * of user data, and a log of server names, ids and stack traces kept on the phone for no one's benefit is that.
  *
- * Where it does run, it also captures an uncaught crash. Rotates (keeping one prior generation as app.log.1) past MAX_LOG_BYTES or
- * MAX_LOG_AGE_MS, whichever comes first, so the log can't grow unbounded or go stale.
+ * Where it does run, it also captures an uncaught crash. Rotates past MAX_LOG_BYTES or MAX_LOG_AGE_MS, whichever comes first, keeping
+ * [KEPT_GENERATIONS] older files (app.log.1 is the newest of them), so the log can't grow unbounded or go stale. About 20 MB in all, which
+ * at this app's ~3 MB a day is a week or two: the 2 MB it used to keep (one file of 1 MB, one prior) was 4 to 13 days and had already
+ * lost the evidence of a freeze by the time it was looked at.
  *
  * [init] must run once, as early as possible in the process — see AppGraph.build(), the first thing any screen touches.
  */
 object AppLogger {
-    private const val MAX_LOG_BYTES = 1_000_000L
+    private const val MAX_LOG_BYTES = 5_000_000L
+    private const val KEPT_GENERATIONS = 3
     private val MAX_LOG_AGE_MS = TimeUnit.DAYS.toMillis(7)
     private val timestampFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private val lock = ReentrantLock()
@@ -79,9 +82,10 @@ object AppLogger {
     private fun rotateIfNeeded(file: File) {
         if (!file.exists()) return
         if (file.length() > MAX_LOG_BYTES || isStale(file)) {
-            val previous = File(file.parentFile, "app.log.1")
-            previous.delete()
-            file.renameTo(previous)
+            // app.log.3 goes, .2 becomes .3, .1 becomes .2, and the log that was written becomes .1.
+            File(file.parentFile, "app.log.$KEPT_GENERATIONS").delete()
+            for (n in KEPT_GENERATIONS - 1 downTo 1) File(file.parentFile, "app.log.$n").renameTo(File(file.parentFile, "app.log.${n + 1}"))
+            file.renameTo(File(file.parentFile, "app.log.1"))
         }
     }
 

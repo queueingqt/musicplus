@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -158,8 +159,15 @@ class FakeSources : SongSources {
     var startLatencyMs = 0L
     var queueLatencyMs = 0L
     var streamStart = false
+    /** The start comes from a small stand-in copy of the song, as when its own file is slow. */
+    var lowQualityStart = false
+    val fullFetches = CopyOnWriteArrayList<String>()
     var failStart: Exception? = null
     var failQueue: Exception? = null
+    /** Extra time each song takes to arrive, by id: for the one-by-one delivery of [resolveQueueEach]. */
+    var songLatencyMs: Map<String, Long> = emptyMap()
+    /** Songs that cannot be got, by id: reported per song through onFailed (as the real source does), the rest carry on. A set the test can empty. */
+    val failSongs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     val startCalls = CopyOnWriteArrayList<String>()
     val queueCalls = CopyOnWriteArrayList<List<String>>()
 
@@ -169,8 +177,26 @@ class FakeSources : SongSources {
         startCalls += track.id
         delay(startLatencyMs)
         failStart?.let { throw it }
+        if (lowQualityStart) return SongSource.OnPhone(File("/fake/${track.id}-64.mp3"), lowQuality = true)
         return if (streamStart) SongSource.Streamed("http://fake/${track.id}", transcoded = true) else file(track)
     }
+
+    override suspend fun resolveQueueEach(
+        tracks: List<Track>, current: Int, stillWanted: () -> Boolean,
+        onFailed: suspend (Int, Throwable) -> Unit, onEach: suspend (Int, SongSource) -> Unit,
+    ) {
+        if (failSongs.isEmpty() && songLatencyMs.isEmpty()) return super.resolveQueueEach(tracks, current, stillWanted, onFailed, onEach)
+        queueCalls += tracks.map { it.id }
+        delay(queueLatencyMs)
+        if (!stillWanted()) return
+        for ((i, t) in tracks.withIndex()) {
+            songLatencyMs[t.id]?.let { delay(it) }
+            if (!stillWanted()) return
+            if (t.id in failSongs) onFailed(i, IOException()) else onEach(i, file(t))
+        }
+    }
+
+    override suspend fun fetchFullQuality(track: Track) { fullFetches += track.id }
 
     override suspend fun resolveQueue(tracks: List<Track>, current: Int, stillWanted: () -> Boolean): List<SongSource>? {
         queueCalls += tracks.map { it.id }

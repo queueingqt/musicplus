@@ -42,6 +42,8 @@ object AppGraph {
         val serverLogin: ServerLogin,
         val connectivity: LightConnectivity,
         val streamCache: StreamCache,
+        /** The folders a song's files can be in, for the player-error log. */
+        val songFileDirs: List<File>,
         val fetchGate: FetchGate,
         val playHistoryDao: PlayHistoryDao,
         val curationStore: com.musicplus.app.data.curation.CurationStore,
@@ -112,6 +114,7 @@ object AppGraph {
         // to a consumer module like this one) — it already exposes a `connectivity`
         // property built from it for exactly this reason.
         val connectivity = lightContext.connectivity
+        NetworkLog.start(appScope, connectivity, enabled = BuildConfig.DEBUG)
         // What each server can do (favorites, scrobbling, lyrics, playlists), found out with harmless requests when a
         // server is added or turned on and after every app update, and corrected by real use. See CapabilityRegistry.
         val capabilityRegistry = CapabilityRegistry(lightContext.dataStore, appScope, apiHolder, connectivity, build = "${BuildConfig.VERSION_NAME}#$CAPABILITY_PROBE_REVISION", work = serverWork)
@@ -262,6 +265,8 @@ object AppGraph {
             isWifi = fetchGate::isWifi,
             onReconnected = {
                 reachability.recheckNow()
+                // Not created here if nothing has played yet: this must not be what opens the audio handle.
+                PlaybackRepositoryHolder.peek()?.onReconnected()
                 syncSoonAfterReconnect(lightContext)
                 listRefresher.refreshAll()
             },
@@ -334,6 +339,7 @@ object AppGraph {
             serverLogin = serverLogin,
             connectivity = connectivity,
             streamCache = streamCache,
+            songFileDirs = listOf(File(lightContext.filesDir, StreamCache.DIR_NAME), File(lightContext.filesDir, DownloadRepository.DIRECTORY)),
             fetchGate = fetchGate,
             playHistoryDao = database.playHistoryDao(),
             curationStore = curationStore,
