@@ -236,10 +236,20 @@ class SubsonicApi(
         learning(Capability.PLAYLIST_WRITE) { client.call("deletePlaylist.view", listOf("id" to native(id))) }
     }
 
+    /**
+     * A capped quality asks for MP3 by name. Left to itself the server picks its own format (Navidrome: Opus), which this phone has no
+     * hardware decoder for, so it would be decoded on the CPU; the files are also kept as `.mp3`. No cap means the original file.
+     */
+    private fun MutableList<Pair<String, String>>.addTranscodeParams(maxBitRateKbps: Int?) {
+        if (maxBitRateKbps == null) return
+        add("maxBitRate" to maxBitRateKbps.toString())
+        add("format" to "mp3")
+    }
+
     override fun streamUrl(songId: String, maxBitRateKbps: Int?): String {
         val params = buildList {
             add("id" to native(songId))
-            if (maxBitRateKbps != null) add("maxBitRate" to maxBitRateKbps.toString())
+            addTranscodeParams(maxBitRateKbps)
         }
         // No estimateContentLength, on purpose: a transcode then has no length, so the player starts at once but cannot
         // seek until the queue hand-over swaps the song onto its file. With a length declared, the Ogg/Opus extractor
@@ -252,7 +262,7 @@ class SubsonicApi(
     override suspend fun streamToFile(songId: String, destination: File, maxBitRateKbps: Int?, lease: FetchGate.Lease?) {
         val params = buildList {
             add("id" to native(songId))
-            if (maxBitRateKbps != null) add("maxBitRate" to maxBitRateKbps.toString())
+            addTranscodeParams(maxBitRateKbps)
         }
         client.downloadToFile("stream.view", destination, params, lease)
     }

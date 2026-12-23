@@ -60,6 +60,7 @@ class DownloadRepository(
     private val gate: DownloadGate,
     private val downloadsDir: File,
     private val audioLength: AudioLength = AudioLength.device,
+    private val gapless: Mp3Gapless = Mp3Gapless(),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : KeptFiles {
     companion object {
@@ -105,7 +106,10 @@ class DownloadRepository(
      */
     suspend fun cancel(songId: String) {
         scheduler.cancel(songId)
-        downloadDao.getBySongId(songId)?.localFilePath?.let { File(it).delete() }
+        downloadDao.getBySongId(songId)?.localFilePath?.let {
+            File(it).delete()
+            File("$it.new").delete()
+        }
         downloadDao.delete(songId)
     }
 
@@ -146,7 +150,12 @@ class DownloadRepository(
             // No slot came free in time: try again later, and do not count it as a failed attempt.
             if (!fetched) return DownloadOutcome.Retry
             // A transcode announces no length, so a body the server ended early passes the transfer's own checks; its playing time does not.
-            if (maxBitRateKbps != null) withContext(Dispatchers.IO) { CutShort.check(destination, track.durationSec, audioLength) }
+            if (maxBitRateKbps != null) {
+                withContext(Dispatchers.IO) {
+                    CutShort.check(destination, track.durationSec, audioLength)
+                    gapless.add(destination)
+                }
+            }
             downloadDao.upsert(row(songId, DownloadStatus.COMPLETE, path = destination.absolutePath, completed = true))
             DownloadOutcome.Done
         } catch (e: CancellationException) {

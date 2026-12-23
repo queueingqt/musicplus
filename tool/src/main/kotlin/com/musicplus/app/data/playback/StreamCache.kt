@@ -5,8 +5,10 @@ import com.musicplus.app.data.AudioLength
 import com.musicplus.app.data.CutShort
 import com.musicplus.app.data.FetchGate
 import com.musicplus.app.data.KeptFiles
+import com.musicplus.app.data.Mp3Gapless
 import com.musicplus.app.data.serverFilePrefix
 import com.musicplus.app.data.ServerScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,8 +45,10 @@ class StreamCache(
     private val listingTtlMs: Long = LISTING_TTL_MS,
     private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val audioLength: AudioLength = AudioLength.device,
+    private val gapless: Mp3Gapless = Mp3Gapless(),
 ) : KeptFiles {
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val unrenewable: MutableSet<File> = ConcurrentHashMap.newKeySet()
 
     /** Where the finished copy of [songId] at [maxBitRateKbps] (null: the original) lives. Whether it exists is [has]. */
     fun file(songId: String, maxBitRateKbps: Int?): File = File(dir, "${ServerScope.fileKey(songId)}-${maxBitRateKbps ?: ORIGINAL}.mp3")
@@ -159,7 +163,10 @@ class StreamCache(
             try {
                 val fetched = gate.run(FetchGate.Lane.PLAYBACK, songId, rank, transcoding = maxBitRateKbps != null) { lease -> download(part, lease) }
                 if (fetched == null) throw IOException("the connection is busy with other transfers")
-                withContext(Dispatchers.IO) { CutShort.check(part, expectedSec, audioLength) }
+                withContext(Dispatchers.IO) {
+                    CutShort.check(part, expectedSec, audioLength)
+                    if (maxBitRateKbps != null) gapless.add(part)
+                }
                 if (!part.renameTo(cached)) throw IOException("could not move ${cached.name}.part into place")
                 // Told to the listing directly rather than re-read, since this may run on the main thread; a refresh that raced it and
                 // missed the file finds it on the next one.
@@ -174,6 +181,75 @@ class StreamCache(
             cached
         }
     }
+
+    /**
+     * Whether [file], a transcode saved as `.mp3`, is really Ogg/Opus: kept from before MP3 was asked for by name. It plays, but on
+     * the CPU, so it is fetched again when its song is next played (see [renew]).
+     */
+    fun isOldTranscode(file: File): Boolean {
+        if (file.extension != "mp3" || file in unrenewable) return false
+        return try {
+            file.inputStream().use { input -> ByteArray(4).let { input.read(it) == 4 && String(it, Charsets.US_ASCII) == "OggS" } }
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    /**
+     * Fetches the replacement for the old transcode [file] and leaves it beside it; [promote] puts it in place. In two steps because
+     * the old file may be playing, and the player opens it again when it seeks. A failure leaves the old file as it was.
+     */
+    suspend fun renew(
+        file: File,
+        songId: String,
+        rank: () -> FetchGate.Priority,
+        expectedSec: Int?,
+        download: suspend (part: File, lease: FetchGate.Lease) -> Unit,
+    ) {
+        val renewed = renewedFile(file)
+        locks.getOrPut(renewed.path) { Mutex() }.withLock {
+            if (renewed.exists() || !isOldTranscode(file)) return
+            val part = File("${renewed.path}.part")
+            try {
+                val fetched = gate.run(FetchGate.Lane.PLAYBACK, songId, rank, transcoding = true) { lease -> download(part, lease) }
+                if (fetched == null) throw IOException("the connection is busy with other transfers")
+                withContext(Dispatchers.IO) { CutShort.check(part, expectedSec, audioLength) }
+                // A server that cannot make MP3 sends Opus again: keep what there is, and do not ask again this run.
+                if (part.inputStream().use { it.read() } == 'O'.code) {
+                    unrenewable += file
+                    part.delete()
+                    return
+                }
+                withContext(Dispatchers.IO) { gapless.add(part) }
+                if (!part.renameTo(renewed)) throw IOException("could not move ${renewed.name}.part into place")
+                AppLogger.d(TAG, "renew($songId): fetched as MP3")
+            } catch (e: Exception) {
+                part.delete()
+                throw e
+            }
+        }
+    }
+
+    /** [renew] without waiting for it, for the song that is playing. */
+    fun renewLater(file: File, songId: String, expectedSec: Int?, download: suspend (part: File, lease: FetchGate.Lease) -> Unit) {
+        ioScope.launch {
+            try {
+                renew(file, songId, { FetchGate.Priority.UP_NEXT }, expectedSec, download)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.d(TAG, "renew($songId): $e")
+            }
+        }
+    }
+
+    /** Puts a fetched replacement in place of [file]. Only for a file the player is not in the middle of. */
+    fun promote(file: File) {
+        val renewed = renewedFile(file)
+        if (renewed.exists() && file.exists()) renewed.renameTo(file)
+    }
+
+    private fun renewedFile(file: File) = File("${file.path}.new")
 
     /** Deletes every copy (and leftover part) kept for songs of [serverId]. Files are named after the scoped id, so a server's are the ones starting with its file-safe scope. */
     override fun deleteForServer(serverId: String) {

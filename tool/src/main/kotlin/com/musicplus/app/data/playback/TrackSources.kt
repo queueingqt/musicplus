@@ -118,6 +118,8 @@ class TrackSources(
     /** How long a start waits for a small low-quality copy of the song, when its own file was not there in time, before it streams; 0 turns it off. */
     private val lowStartWaitMs: Long = LOW_START_WAIT_MS,
     private val lowStartKbps: Int = LOW_START_KBPS,
+    /** The quality downloads are made at; null is the original. Used to fetch an old Opus download again. */
+    private val downloadKbps: suspend () -> Int? = { null },
 ) : SongSources {
     /**
      * The song a play starts from: fetched at the top priority, or streamed when it is not cached, so audio begins at once.
@@ -131,11 +133,11 @@ class TrackSources(
     override suspend fun resolveStart(track: Track): SongSource {
         val kbps = streamKbps()
         if (onWifi()) {
-            val file = withTimeoutOrNull(fileFirstWaitMs) { resolve(track, kbps, streamIfUncached = false) { FetchGate.Priority.NOW_PLAYING } }
+            val file = withTimeoutOrNull(fileFirstWaitMs) { resolve(track, kbps, streamIfUncached = false, starting = true) { FetchGate.Priority.NOW_PLAYING } }
             if (file != null) return file
             AppLogger.d(TAG, "resolveStart(${track.id}): its file was not on the phone within $fileFirstWaitMs ms")
         }
-        val first = resolve(track, kbps, streamIfUncached = true) { FetchGate.Priority.NOW_PLAYING }
+        val first = resolve(track, kbps, streamIfUncached = true, starting = true) { FetchGate.Priority.NOW_PLAYING }
         if (first !is SongSource.Streamed) return first
         return lowQualityStart(track, kbps) ?: first
     }
@@ -236,17 +238,30 @@ class TrackSources(
         }
     }
 
-    private suspend fun resolve(track: Track, kbps: Int?, streamIfUncached: Boolean, rank: () -> FetchGate.Priority): SongSource {
+    private suspend fun resolve(
+        track: Track,
+        kbps: Int?,
+        streamIfUncached: Boolean,
+        /** This is the song a play starts from: nothing is reading its file yet, and it must not wait for a better one. */
+        starting: Boolean = false,
+        rank: () -> FetchGate.Priority,
+    ): SongSource {
         val id = track.id
         // The queue keeps the Track it was built (or restored) with, so a download removed afterwards leaves localFilePath pointing at
         // a file that is gone; jumping back to that song then failed with ERROR_CODE_IO_FILE_NOT_FOUND (seen on the phone,
         // 2026-09-19). Trust the path only while the file is really there.
         val downloaded = track.localFilePath?.let { File(it) }?.takeIf { it.isFile }
         val source = when {
-            downloaded != null -> SongSource.OnPhone(downloaded)
+            downloaded != null -> {
+                if (serverUsable(ServerScope.serverOf(id)) && cache.isOldTranscode(downloaded)) {
+                    renewIfOld(downloaded, track, downloadKbps() ?: RENEW_KBPS, starting, fetchAhead = !streamIfUncached, rank)
+                }
+                SongSource.OnPhone(downloaded)
+            }
             !serverUsable(ServerScope.serverOf(id)) -> SongSource.OnPhone(cache.anyCopy(id) ?: cache.placeholder(id))
             else -> {
                 val api = apiFor(track) ?: throw IOException("the server for \"${track.title}\" is not set up")
+                if (kbps != null) renewIfOld(cache.file(id, kbps), track, kbps, starting, fetchAhead = !streamIfUncached, rank)
                 val url = if (streamIfUncached && !cache.has(id, kbps)) api.streamUrl(id, kbps).takeIf(canStream) else null
                 if (url != null) {
                     AppLogger.d(TAG, "resolve($id): not cached, streaming it")
@@ -258,6 +273,33 @@ class TrackSources(
         }
         AppLogger.d(TAG, "resolve($id): ${source.describe()} (downloaded=${downloaded != null}, serverUsable=${serverUsable(ServerScope.serverOf(id))})")
         return source
+    }
+
+    /**
+     * Replaces an Opus copy from before MP3 was asked for (see [StreamCache.isOldTranscode]). The playing song keeps the old one this
+     * time and gets the new one at its next play; a song fetched ahead is replaced before its turn; one too far ahead to be worth
+     * the data is left. Never fails the play.
+     */
+    private suspend fun renewIfOld(file: File, track: Track, kbps: Int, starting: Boolean, fetchAhead: Boolean, rank: () -> FetchGate.Priority) {
+        if (!cache.isOldTranscode(file)) return
+        val playing = starting || rank() == FetchGate.Priority.NOW_PLAYING
+        // A replacement fetched earlier goes in now, unless the file may be open in the player.
+        if (starting || !playing) cache.promote(file)
+        if (!cache.isOldTranscode(file) || !(playing || fetchAhead)) return
+        try {
+            val api = apiFor(track) ?: return
+            val download: suspend (File, FetchGate.Lease) -> Unit = { part, lease -> api.streamToFile(track.id, part, kbps, lease) }
+            if (playing) {
+                cache.renewLater(file, track.id, track.durationSec, download)
+            } else {
+                cache.renew(file, track.id, rank, track.durationSec, download)
+                cache.promote(file)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.d(TAG, "renew(${track.id}): $e")
+        }
     }
 
     private fun SongSource.describe() = when (this) {
@@ -279,5 +321,8 @@ class TrackSources(
 
         /** The bitrate of that copy: small enough to arrive in seconds on a weak link, good enough to listen to. */
         const val LOW_START_KBPS = 64
+
+        /** The quality an old Opus download is fetched again at when downloads are now set to the original. */
+        const val RENEW_KBPS = 320
     }
 }

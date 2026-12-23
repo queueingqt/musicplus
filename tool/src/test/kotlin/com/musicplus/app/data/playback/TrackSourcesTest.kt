@@ -319,4 +319,55 @@ class TrackSourcesTest {
         s.fetchFullQuality(track("t1"))
         assertTrue(cache.has("srv:t1", 192), "the full-quality file is in the cache")
     }
+
+    private fun oldOpusCopy(id: String): File = cachedAlready(id).apply { writeBytes("OggS-old".toByteArray()) }
+
+    private fun until(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 2_000
+        while (!condition() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue(condition())
+    }
+
+    @Test
+    fun theStartingSongKeepsItsOpusCopyThisTimeAndGetsTheMp3Next() = runBlocking {
+        val old = oldOpusCopy("a")
+        val first = assertIs<SongSource.OnPhone>(sources.resolveStart(track("a")))
+        assertEquals(old, first.file)
+        until { File("${old.path}.new").exists() }
+        assertEquals("OggS-old", old.readText(), "the file being played is left alone")
+
+        sources.resolveStart(track("a"))
+        assertEquals(8, old.readBytes().size)
+        assertTrue(old.readBytes().all { it == 0.toByte() })
+        assertEquals(listOf("srv:a"), fetched)
+    }
+
+    @Test
+    fun aQueuedSongsOpusCopyIsReplacedBeforeItsTurn() = runBlocking {
+        val old = oldOpusCopy("b")
+        cachedAlready("a")
+        sources.resolveQueue(listOf(track("a"), track("b")), current = 0)
+        assertTrue(old.readBytes().all { it == 0.toByte() })
+        assertFalse(File("${old.path}.new").exists())
+    }
+
+    @Test
+    fun aFailedRefetchKeepsTheOpusCopy() = runBlocking {
+        val old = oldOpusCopy("b")
+        api = object : SongStreams {
+            override fun streamUrl(songId: String, maxBitRateKbps: Int?) = "https://server/$songId"
+            override suspend fun streamToFile(songId: String, destination: File, maxBitRateKbps: Int?, lease: FetchGate.Lease?) = throw IOException("offline")
+        }
+        val source = assertNotNull(sources.resolveQueue(listOf(track("b")), current = 5)).single()
+        assertEquals(old, assertIs<SongSource.OnPhone>(source).file)
+        assertEquals("OggS-old", old.readText())
+    }
+
+    @Test
+    fun anOpusDownloadIsReplacedToo() = runBlocking {
+        val download = File(root, "song.mp3").apply { writeBytes("OggS-old".toByteArray()) }
+        cachedAlready("a")
+        sources.resolveQueue(listOf(track("a"), track("b", download.path)), current = 0)
+        assertTrue(download.readBytes().all { it == 0.toByte() })
+    }
 }

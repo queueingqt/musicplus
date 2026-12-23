@@ -121,6 +121,7 @@ class PlaybackRepository(
         priorityOf = { playQueue.priorityForSong(it) },
         streamKbps = { currentStreamMaxBitRateKbps() },
         onWifi = { gate.isWifi() },
+        downloadKbps = { appSettingsRepository.downloadQuality.first() },
     )
 
     // The queue and the player under one owner (#62).
