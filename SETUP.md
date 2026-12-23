@@ -136,9 +136,10 @@ To update: clone `lightphone/light-sdk`, then rsync it over this repo, keeping o
 rsync -a --delete --exclude=.git --exclude=.kotlin --exclude=build --exclude=.gradle \
   --exclude=/tool --exclude=/README.md --exclude=/LICENSE --exclude=/LICENSE-light-sdk --exclude=/.gitignore \
   --exclude=/SETUP.md --exclude=/scripts --exclude=/screenshots --exclude='/docs/WORK-*' \
-  --exclude=/.github --exclude=/.circleci  <light-sdk checkout>/  ./
+  --exclude=/.github --exclude=/.circleci --exclude=/.claude --exclude=/local.properties  <light-sdk checkout>/  ./
 ```
 
 `.github` and `.circleci` are left alone on purpose: upstream's release workflows should not run on this repo.
+`.claude` and `local.properties` are this machine's own files, which `--delete` would otherwise remove.
 Then build with JDK 21: `./gradlew -DlightSdk.toolOnly=true :tool:assembleDebug :tool:testDebugUnitTest :tool:lintDebug :tool:assembleRelease`.
 `sdkVersion` in `gradle.properties` also selects the Tool Library builder image.
